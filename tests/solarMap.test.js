@@ -1,7 +1,10 @@
 import { describe, it, expect } from 'vitest';
 
 import { resolveDeepLink } from '../src/commands/deepLink.js';
+import { existsSync } from 'node:fs';
+
 import { cvData } from '../src/data/cvData.js';
+import { AI_NOTE, EARTH_PROJECT, FEATURED_PROJECTS } from '../src/data/featuredProjects.js';
 import {
   ASSESS_MAX_MS,
   ASSESS_WINDOW_MS,
@@ -9,12 +12,14 @@ import {
   QUALITY_SETTINGS,
   assessFrames,
   getIntroMode,
+  getPixelRatio,
   getSceneQuality,
   isAssessmentComplete,
   nextQuality,
 } from '../src/intro/scenePolicy.js';
+import { layoutLabels } from '../src/intro/labelLayout.js';
 import { EARTH_ORBIT_RADIUS, STOPS, findStop, neighbourStop, stopCommand, stopExtent } from '../src/intro/stops.js';
-import { toSemantic, wrapList } from '../src/utils/sectionHtml.js';
+import { toSemantic, withoutItems, wrapList } from '../src/utils/sectionHtml.js';
 
 describe('getIntroMode', () => {
   it('runs the live scene on desktops and capable phones', () => {
@@ -52,6 +57,93 @@ describe('scene quality', () => {
     expect(nextQuality('lite')).toBe('minimal');
     expect(nextQuality('minimal')).toBe(null);
     expect(nextQuality('unknown')).toBe(null);
+  });
+});
+
+describe('getPixelRatio', () => {
+  it('uses the screen ratio within the rung limit', () => {
+    expect(getPixelRatio('high', { width: 1000, height: 700, devicePixelRatio: 1 })).toBe(1);
+    expect(getPixelRatio('high', { width: 1000, height: 700, devicePixelRatio: 3 })).toBe(2);
+    expect(getPixelRatio('lite', { width: 390, height: 844, devicePixelRatio: 3 })).toBe(1.5);
+  });
+
+  it('draws large windows a little softer instead of slower', () => {
+    const screen = { width: 3840, height: 2160, devicePixelRatio: 1 };
+    const ratio = getPixelRatio('high', screen);
+    expect(ratio).toBeLessThan(1);
+    expect(ratio ** 2 * screen.width * screen.height).toBeLessThanOrEqual(QUALITY_SETTINGS.high.maxPixels * 1.0001);
+  });
+
+  it('copes with missing measurements', () => {
+    expect(getPixelRatio('high', { width: 0, height: 0, devicePixelRatio: undefined })).toBe(1);
+  });
+});
+
+describe('layoutLabels', () => {
+  const bounds = { left: 0, right: 1000, top: 0, bottom: 600 };
+  const label = (id, x, y, radius = 12) => ({ id, x, y, radius, width: 60, height: 18 });
+  const boxOf = (item, { dx, dy }) => ({
+    left: item.x + dx - item.width / 2,
+    right: item.x + dx + item.width / 2,
+    top: item.y + dy - item.height / 2,
+    bottom: item.y + dy + item.height / 2,
+  });
+  const overlap = (a, b) => a.left < b.right && a.right > b.left && a.top < b.bottom && a.bottom > b.top;
+
+  it('puts a lone name to the right of its planet', () => {
+    const { dx, dy } = layoutLabels([label('mars', 500, 300)], bounds).get('mars');
+    expect(dx).toBeGreaterThan(12 + 30);
+    expect(dy).toBe(0);
+  });
+
+  it('moves to the other side at the edge of the screen', () => {
+    expect(layoutLabels([label('mars', 980, 300)], bounds).get('mars').dx).toBeLessThan(0);
+  });
+
+  it('keeps a name where it was while that place is free', () => {
+    const first = layoutLabels([label('mars', 980, 300)], bounds);
+    const slots = new Map([...first].map(([id, { slot }]) => [id, slot]));
+    expect(layoutLabels([label('mars', 500, 300)], bounds, slots).get('mars').slot).toBe(first.get('mars').slot);
+  });
+
+  it('leaves out a name that fits nowhere', () => {
+    expect(layoutLabels([label('mars', 30, 10)], { left: 0, right: 40, top: 0, bottom: 20 }).size).toBe(0);
+  });
+
+  // Planets on their orbits as the map shows them, over many years: no name
+  // may cover another name or any planet.
+  it.each([
+    ['desktop', { width: 1190, height: 800, a: 540, b: 300 }],
+    ['phone', { width: 390, height: 844, a: 185, b: 230 }],
+  ])('never overlaps on a %s', (_name, { width, height, a, b }) => {
+    const area = { left: 10, right: width - 10, top: 80, bottom: height - 110 };
+    let slots = new Map();
+    for (let t = 0; t < 400; t += 1) {
+      const items = STOPS.map((stop) => {
+        const angle = (stop.phaseDeg * Math.PI) / 180 + (stop.periodYears ? (t * 0.05 * 2 * Math.PI) / stop.periodYears : 0);
+        const k = stop.orbitRadius / 1370;
+        return {
+          id: stop.id,
+          x: width / 2 + Math.cos(angle) * k * a,
+          y: height / 2 - 20 - Math.sin(angle) * k * b,
+          radius: Math.max(9, (stopExtent(stop) * a) / 1370),
+          width: stop.name.length * 8,
+          height: 17,
+        };
+      });
+      const places = layoutLabels(items, area, slots);
+      slots = new Map([...places].map(([id, { slot }]) => [id, slot]));
+      const boxes = items.filter((item) => places.has(item.id)).map((item) => [item.id, boxOf(item, places.get(item.id))]);
+      for (const [id, box] of boxes) {
+        for (const [other, otherBox] of boxes) if (id !== other) expect(overlap(box, otherBox), `${id}/${other} at ${t}`).toBe(false);
+        for (const disc of items) {
+          const dx = disc.x - Math.max(box.left, Math.min(disc.x, box.right));
+          const dy = disc.y - Math.max(box.top, Math.min(disc.y, box.bottom));
+          expect(Math.hypot(dx, dy), `${id} over ${disc.id} at ${t}`).toBeGreaterThanOrEqual(disc.radius);
+        }
+      }
+      expect(places.size, `names shown at ${t}`).toBeGreaterThanOrEqual(8);
+    }
   });
 });
 
@@ -172,6 +264,19 @@ describe('solar-system stops', () => {
     }
   });
 
+  // In the overview the small planets are drawn larger; they still must not touch.
+  it.each(['landscape', 'portrait'])('keeps enlarged planets apart in the %s overview', (layout) => {
+    const [sun, ...planets] = STOPS;
+    const size = (stop) => stopExtent(stop) * stop.overviewScale[layout];
+    expect(sun.overviewScale[layout]).toBe(1);
+    expect(sun.radius * 1.3).toBeLessThan(planets[0].orbitRadius - size(planets[0]));
+    for (let i = 1; i < planets.length; i += 1) {
+      const gap = planets[i].orbitRadius - planets[i - 1].orbitRadius;
+      expect(size(planets[i]) + size(planets[i - 1]), planets[i].id).toBeLessThan(gap);
+    }
+    for (const id of ['mercury', 'venus', 'earth', 'mars']) expect(findStop(id).overviewScale[layout], id).toBeGreaterThan(1.5);
+  });
+
   it('keeps the real orientation quirks: Venus and Uranus', () => {
     expect(findStop('venus').tiltDeg).toBeGreaterThan(90);
     expect(findStop('uranus').tiltDeg).toBeGreaterThan(90);
@@ -220,5 +325,35 @@ describe('sectionHtml', () => {
         expect(html, key).not.toMatch(/<span class="(section-title|list-item)"/);
       }
     }
+  });
+});
+
+describe('the Mars project cards', () => {
+  const names = [EARTH_PROJECT, ...FEATURED_PROJECTS.map((project) => project.match)];
+
+  it('opens with LaCasitaOS, MDlearn and SciNet, on Mars only', () => {
+    expect(FEATURED_PROJECTS.map((project) => project.id)).toEqual(['lacasitaos', 'mdlearn', 'scinet']);
+    expect(STOPS.filter((stop) => stop.hasFeaturedProjects).map((stop) => stop.id)).toEqual(['mars']);
+  });
+
+  it.each(FEATURED_PROJECTS.map((project) => [project.id, project]))('%s has a screenshot, alt text, one sentence and a link', (id, project) => {
+    expect(existsSync(new URL(`../src/intro/assets/projects/${id}.webp`, import.meta.url))).toBe(true);
+    expect(project.alt.length).toBeGreaterThan(30);
+    expect(project.sentence.match(/[.!?](?=\s|$)/g)).toHaveLength(1);
+    expect(project.url).toMatch(/^https:\/\//);
+  });
+
+  it('does not repeat a featured project in the list below, and keeps the others', () => {
+    const all = toSemantic(cvData.projects);
+    const rest = withoutItems(all, names);
+    // Each name must match exactly one entry, or a rename in cvData would silently bring it back.
+    expect(all.match(/<li>/g).length - rest.match(/<li>/g).length).toBe(names.length);
+    for (const name of names) expect(rest).not.toContain(`<strong>${name}`);
+    for (const name of ['DIY Xenon Plasma Toroid', 'PiLearn', 'ArTeo', 'H-Altura Club']) expect(rest).toContain(name);
+  });
+
+  it('says plainly who writes the code', () => {
+    expect(AI_NOTE).toMatch(/AI coding agents write most of my code/);
+    expect(cvData.about).toMatch(/AI coding agents write most of my code/);
   });
 });

@@ -36,20 +36,34 @@ export const QUALITY_LADDER = Object.freeze(['high', 'lite', 'minimal']);
 /**
  * What each rung turns on.
  *  - maxPixelRatio: clamp on devicePixelRatio
+ *  - maxPixels: most pixels drawn per frame; large and 4K windows are drawn a
+ *    little softer instead of slower
  *  - bloom: glow pass (its own lazily loaded chunk)
  *  - fpsCap: frames per second at rest (0 = display rate); flights always run
  *    at the display rate
- *  - earthMap: 'large' (4096 px) or 'small' (2048 px) day texture
+ *  - earthMap: 'large' (4096 px) or 'small' (2048 px) day texture; the planet
+ *    maps follow it
  *  - detail: shader noise octaves for clouds and planets
  *
- * Stepping down changes the first three at once. `earthMap` and `detail` are
+ * Stepping down changes the first four at once. `earthMap` and `detail` are
  * fixed when the scene is built, so they follow the rung it started on.
  */
 export const QUALITY_SETTINGS = Object.freeze({
-  high: Object.freeze({ maxPixelRatio: 2, bloom: true, fpsCap: 0, earthMap: 'large', detail: 5 }),
-  lite: Object.freeze({ maxPixelRatio: 1.5, bloom: false, fpsCap: 30, earthMap: 'small', detail: 4 }),
-  minimal: Object.freeze({ maxPixelRatio: 1, bloom: false, fpsCap: 30, earthMap: 'small', detail: 3 }),
+  high: Object.freeze({ maxPixelRatio: 2, maxPixels: 3_600_000, bloom: true, fpsCap: 0, earthMap: 'large', detail: 5 }),
+  lite: Object.freeze({ maxPixelRatio: 1.5, maxPixels: 2_000_000, bloom: false, fpsCap: 30, earthMap: 'small', detail: 4 }),
+  minimal: Object.freeze({ maxPixelRatio: 1, maxPixels: 1_000_000, bloom: false, fpsCap: 30, earthMap: 'small', detail: 3 }),
 });
+
+/**
+ * The pixel ratio to draw at: the screen's own, within the rung's limits.
+ * @param {'high' | 'lite' | 'minimal'} quality
+ * @param {{ width: number, height: number, devicePixelRatio: number }} screen CSS pixels.
+ */
+export const getPixelRatio = (quality, { width, height, devicePixelRatio }) => {
+  const { maxPixelRatio, maxPixels } = QUALITY_SETTINGS[quality] ?? QUALITY_SETTINGS.minimal;
+  const budget = Math.sqrt(maxPixels / Math.max(1, width * height));
+  return Math.min(devicePixelRatio || 1, maxPixelRatio, budget);
+};
 
 /** @returns {'high' | 'lite'} Phones and modest hardware start on the lighter rung. */
 export const getSceneQuality = (tier) => (tier === 'high' ? 'high' : 'lite');

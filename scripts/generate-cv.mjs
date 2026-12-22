@@ -64,7 +64,7 @@ const page = `<!doctype html>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Teo Clerici Jurado — CV</title>
-    <meta name="description" content="Curriculum vitae of Teo Clerici Jurado — AI &amp; Data Science undergraduate (year 2 of 3) at H-FARM College (University of Chichester). Builder of FloodFusion (flood maps from Sentinel-1 radar), MDlearn, SciNet and LaCasitaOS; Educational Mentor with the MIT Edgerton Center." />
+    <meta name="description" content="Curriculum vitae of Teo Clerici Jurado — AI &amp; Data Science undergraduate (year 2 of 3) at H-FARM College (University of Chichester). Builder of FloodFusion (flood maps from Sentinel-1 radar), MDlearn, SciNet and LaCasitaOS; hackathon mentor with the MIT Edgerton Center, 2025–2026." />
     <link rel="canonical" href="${SITE}/cv" />
     <link rel="icon" type="image/png" sizes="32x32" href="/duck-32.png" />
     <meta name="theme-color" content="#0a0a0a" />
@@ -133,7 +133,7 @@ const page = `<!doctype html>
     <main>
       <header>
         <h1>Teo Clerici Jurado</h1>
-        <p class="role">AI &amp; Data Science Student · Junior Consultant · Educational Mentor</p>
+        <p class="role">AI &amp; Data Science Student · Junior Consultant · Club Founder</p>
         <ul class="meta">
           <li><a href="mailto:clerici.teo5@gmail.com">clerici.teo5@gmail.com</a></li>
           <li><a href="https://linkedin.com/in/teo-clerici" rel="noopener noreferrer">linkedin.com/in/teo-clerici</a></li>

@@ -98,8 +98,20 @@ describe('published CV facts', () => {
     [/\bASCOM\b/],
     [/orbital mechanics/i],
     [/Data Science Specialist/i],
+    // Tools never used, so never to be listed as experience.
+    [/\bn8n\b/i],
+    [/\bZapier\b/i],
+    [/\bMake\.com\b/i],
   ])('does not claim %s', (pattern) => {
     expect(published).not.toMatch(pattern);
+  });
+
+  // The role ran from May to November 2026.
+  it('shows the Audi We Generation role as ended', () => {
+    expect(cvData.experience).toContain('(May 2026 – Nov 2026)');
+    expect(published).not.toMatch(/Audi[^\n]*Present\)/);
+    expect(published).not.toMatch(/\bam a <strong>Brand Ambassador/);
+    expect(read('index.html')).not.toMatch(/"name": "Audi We Generation"/);
   });
 
   it('leads the projects with FloodFusion', () => {

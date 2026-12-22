@@ -25,6 +25,7 @@ import {
   CanvasTexture,
   DirectionalLight,
   Group,
+  HalfFloatType,
   MathUtils,
   PerspectiveCamera,
   PointLight,
@@ -35,6 +36,7 @@ import {
   TextureLoader,
   Vector2,
   Vector3,
+  WebGLRenderTarget,
   WebGLRenderer,
 } from 'three';
 
@@ -44,11 +46,18 @@ import earthSmallUrl from './assets/earth-2k.webp';
 import nightLargeUrl from './assets/earth-night.webp';
 import nightSmallUrl from './assets/earth-night-1k.webp';
 import moonUrl from './assets/moon.webp';
+import jupiterLargeUrl from './assets/planets/jupiter.webp';
+import jupiterSmallUrl from './assets/planets/jupiter-1k.webp';
+import marsLargeUrl from './assets/planets/mars.webp';
+import marsSmallUrl from './assets/planets/mars-1k.webp';
+import mercuryLargeUrl from './assets/planets/mercury.webp';
+import mercurySmallUrl from './assets/planets/mercury-1k.webp';
 import { MAP_DOCK_MS, PORTRAIT_MAX_ASPECT, SCENE_DOCK_MS } from './introState';
-import { QUALITY_SETTINGS, assessFrames, isAssessmentComplete, nextQuality } from './scenePolicy';
+import { QUALITY_SETTINGS, assessFrames, getPixelRatio, isAssessmentComplete, nextQuality } from './scenePolicy';
 import { createScreenTexture } from './screenTexture';
-import { MAP_YEAR_SECONDS, findStop, stopExtent } from './stops';
+import { MAP_YEAR_SECONDS, STOPS, findStop, stopExtent } from './stops';
 import { applyPose, copyPose, createFlight, createPose, stepFlight } from './scene/cameraRig';
+import { setBodyMap } from './scene/bodyMaterial';
 import { buildEarth } from './scene/earth';
 import { EARTH_CENTER, ECLIPTIC_NORMAL, SUN_POSITION } from './scene/layout';
 import { buildSatellite } from './scene/satellite';
@@ -72,13 +81,13 @@ const PORTRAIT_LOOK_DOWN = 0.18;
 
 /**
  * The map looks down on the ecliptic from this elevation and fits this radius
- * (past Neptune). Portrait screens look more steeply down, so the orbits use
- * the height, and fit out to Saturn; the strip reaches the rest.
+ * (past Neptune). On portrait screens the camera is also rolled, so the wide
+ * ellipse of the orbits runs corner to corner and every planet fits, larger.
  */
-const MAP_ELEVATION = MathUtils.degToRad(36);
-const MAP_ELEVATION_PORTRAIT = MathUtils.degToRad(62);
-const MAP_FIT_RADIUS = 1700;
-const MAP_FIT_RADIUS_PORTRAIT = 1250;
+const MAP_ELEVATION = MathUtils.degToRad(38);
+const MAP_ELEVATION_PORTRAIT = MathUtils.degToRad(42);
+const MAP_ROLL_PORTRAIT = MathUtils.degToRad(52);
+const MAP_FIT_RADIUS = 1370;
 const MAP_MAX_DISTANCE = 9000;
 /** A stop frames its planet at this fraction of the screen. */
 const STOP_FILL_LANDSCAPE = 0.42;
@@ -91,9 +100,24 @@ const RING_VIEW_TILT = 0.8;
 const STOP_SHIFT_LANDSCAPE = new Vector2(-0.4, 0.02);
 const STOP_SHIFT_PORTRAIT = new Vector2(0, 0.42);
 
-const HOME_TO_MAP_MS = 2600;
-const MAP_TO_HOME_MS = 2200;
-const STOP_MS = 1700;
+const HOME_TO_MAP_MS = 3000;
+const MAP_TO_HOME_MS = 2500;
+const STOP_MS = 2100;
+/** Longest the first flight out waits for the planets' shaders. */
+const MAP_WAIT_MS = 1200;
+/** Lets a frame through between two planets' shaders. */
+const WARM_UP_PAUSE_MS = 20;
+/** How far (radians) flights bow upwards on their way between planets. */
+const FLIGHT_ARC = 0.42;
+
+/** Planet maps, fetched once the landing is live, so they never delay it. */
+const PLANET_MAPS = Object.freeze({
+  jupiter: { large: jupiterLargeUrl, small: jupiterSmallUrl },
+  mars: { large: marsLargeUrl, small: marsSmallUrl },
+  mercury: { large: mercuryLargeUrl, small: mercurySmallUrl },
+});
+
+const EARTH_STOP = findStop('earth');
 
 /** Drag-to-look limits at home (radians); the view springs back on release. */
 const HOME_YAW_LIMIT = 0.55;
@@ -115,6 +139,18 @@ const mapDirection = (elevation) => {
 };
 const MAP_DIRECTION = mapDirection(MAP_ELEVATION);
 const MAP_DIRECTION_PORTRAIT = mapDirection(MAP_ELEVATION_PORTRAIT);
+const MAP_UP_PORTRAIT = ECLIPTIC_NORMAL.clone()
+  .addScaledVector(MAP_DIRECTION_PORTRAIT, -ECLIPTIC_NORMAL.dot(MAP_DIRECTION_PORTRAIT))
+  .normalize()
+  .applyAxisAngle(MAP_DIRECTION_PORTRAIT, MAP_ROLL_PORTRAIT);
+
+/** Distance at which a tilted, rolled circle of `radius` fits the screen. */
+const fitCircle = ({ radius, elevation, roll, aspect }) => {
+  const depth = Math.sin(elevation);
+  const halfWidth = Math.hypot(Math.cos(roll), depth * Math.sin(roll));
+  const halfHeight = Math.hypot(Math.sin(roll), depth * Math.cos(roll));
+  return (radius / TAN_HALF_FOV) * Math.max(halfWidth / aspect, halfHeight);
+};
 
 const loadTexture = (loader, url, { onLoad, onSettle }) =>
   loader.load(
@@ -176,7 +212,8 @@ const buildOrbitScene = (
   let quality = QUALITY_SETTINGS[initialQuality] ? initialQuality : 'high';
   let settings = QUALITY_SETTINGS[quality];
 
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.maxPixelRatio));
+  // Reading a program's log makes the main thread wait for the shader compiler.
+  renderer.debug.checkShaderErrors = import.meta.env.DEV;
   renderer.outputColorSpace = SRGBColorSpace;
   renderer.toneMapping = ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.15;
@@ -234,13 +271,18 @@ const buildOrbitScene = (
   let disposed = false;
   let frozen = false;
   let readyReported = false;
-  let pendingAssets = 3 + (settings.bloom ? 1 : 0);
+  /** Every shader compiled and every texture uploaded: frames may be drawn. */
+  let isPrepared = false;
+  /** Three textures, and the shaders (with the glow pass, where used). */
+  let pendingAssets = 4;
   let frame = 0;
   let aspect = 1;
   let isPortrait = false;
   let bloom = null;
   let labelListener = null;
   let labelsShown = false;
+  /** Counts camera requests, so a flight that waited for the planets can tell it is out of date. */
+  let mapRequest = 0;
 
   let startedAt = performance.now();
   let lastNow = startedAt;
@@ -248,6 +290,8 @@ const buildOrbitScene = (
   let lastScreenRefresh = -Infinity;
   let systemTime = 0;
   let mapFade = 0;
+  /** 0 at home or at a planet, 1 with the whole system in view: how much the small planets are enlarged. */
+  let overview = 0;
 
   let dockStartedAt = 0;
   let dockDurationMs = SCENE_DOCK_MS;
@@ -293,15 +337,13 @@ const buildOrbitScene = (
   };
 
   const mapPose = (out) => {
-    const radius = isPortrait ? MAP_FIT_RADIUS_PORTRAIT : MAP_FIT_RADIUS;
     const elevation = isPortrait ? MAP_ELEVATION_PORTRAIT : MAP_ELEVATION;
-    const horizontal = radius / (TAN_HALF_FOV * aspect);
-    const vertical = (radius * Math.sin(elevation)) / TAN_HALF_FOV;
+    const distance = fitCircle({ radius: MAP_FIT_RADIUS, elevation, roll: isPortrait ? MAP_ROLL_PORTRAIT : 0, aspect });
     out.target.copy(SUN_POSITION);
     out.direction.copy(isPortrait ? MAP_DIRECTION_PORTRAIT : MAP_DIRECTION);
-    out.distance = Math.min(MAP_MAX_DISTANCE, Math.max(horizontal, vertical) * 1.12);
-    out.up.copy(ECLIPTIC_NORMAL);
-    out.shift.set(0, isPortrait ? 0.12 : 0.04);
+    out.distance = Math.min(MAP_MAX_DISTANCE, distance * 1.1);
+    out.up.copy(isPortrait ? MAP_UP_PORTRAIT : ECLIPTIC_NORMAL);
+    out.shift.set(0, isPortrait ? 0.08 : 0.13);
     return out;
   };
 
@@ -359,8 +401,12 @@ const buildOrbitScene = (
       pitch += parallax.y * 0.035 + Math.sin(seconds * 0.13) * 0.006;
     }
     if (yaw !== 0 || pitch !== 0) {
-      const right = scratch.crossVectors(out.up, out.direction).normalize();
-      out.direction.applyAxisAngle(out.up, -yaw).applyAxisAngle(right, pitch).normalize();
+      // In the map the view turns around the system's own axis, however the camera is rolled.
+      const axis = view === 'home' ? scratch2.copy(out.up) : scratch2.copy(ECLIPTIC_NORMAL);
+      out.direction.applyAxisAngle(axis, -yaw);
+      out.up.applyAxisAngle(axis, -yaw);
+      const right = scratch.crossVectors(axis, out.direction).normalize();
+      out.direction.applyAxisAngle(right, pitch).normalize();
     }
     return out;
   };
@@ -376,6 +422,8 @@ const buildOrbitScene = (
       flight?.resolve();
       const now = performance.now();
       const fromFade = mapFade;
+      const fromOverview = overview;
+      assessing = null;
       const toFade = arrive === 'map' || arrive === 'stop' ? 1 : 0;
       const target = createPose();
       flight = {
@@ -383,6 +431,7 @@ const buildOrbitScene = (
           from: display,
           now,
           durationMs,
+          arc: view !== 'home' && toFade === 1 ? FLIGHT_ARC : 0,
           to: () => {
             if (arrive === 'map') return mapPose(target);
             if (arrive === 'stop') return stopPose(target, selectedId);
@@ -393,6 +442,8 @@ const buildOrbitScene = (
         arrive,
         fromFade,
         toFade,
+        fromOverview,
+        toOverview: arrive === 'map' ? 1 : 0,
         resolve,
       };
       drag.yaw = 0;
@@ -405,6 +456,8 @@ const buildOrbitScene = (
     flight = null;
     view = done.arrive;
     if (view === 'home') parallax.set(0, 0);
+    // The planets cost differently from the landing: check the frame rate here too.
+    if ((view === 'map' || view === 'stop') && !frozen) startAssessment(performance.now());
     done.resolve();
   };
 
@@ -413,6 +466,7 @@ const buildOrbitScene = (
     const width = canvas.clientWidth || canvas.parentElement?.clientWidth || window.innerWidth;
     const height = canvas.clientHeight || canvas.parentElement?.clientHeight || window.innerHeight;
     if (width === 0 || height === 0) return;
+    renderer.setPixelRatio(getPixelRatio(quality, { width, height, devicePixelRatio: window.devicePixelRatio }));
     renderer.setSize(width, height, false);
     bloom?.setSize(width, height);
     aspect = width / height;
@@ -451,7 +505,6 @@ const buildOrbitScene = (
     }
     earth.update(seconds);
     satellite.update(seconds);
-    solar.update(systemTime, mapFade, selectedId);
 
     // Workstation: idle float, straightening during the fly-in, square once docked.
     const docking = flight?.arrive === 'docked';
@@ -481,14 +534,18 @@ const buildOrbitScene = (
       const rising = flight.toFade > flight.fromFade;
       const blend = rising ? smoothstep(0.05, 0.5, k) : smoothstep(0.5, 0.95, k);
       mapFade = MathUtils.lerp(flight.fromFade, flight.toFade, blend);
+      overview = MathUtils.lerp(flight.fromOverview, flight.toOverview, smoothstep(0.25, 0.95, k));
       if (stepFlight(flight, now, pose)) finishFlight();
       copyPose(display, pose);
     } else {
       mapFade = view === 'map' || view === 'stop' ? 1 : 0;
+      overview = view === 'map' ? 1 : 0;
       withViewMotion(display, restingPose(pose), seconds);
     }
     applyPose(camera, display);
     sky.follow(camera);
+    earth.earth.scale.setScalar(solar.scaleOf(EARTH_STOP, overview, isPortrait));
+    solar.update({ systemTime, fade: mapFade, overview, isPortrait, selectedId, cameraQuaternion: camera.quaternion });
 
     satellite.setVisible(!isPortrait && mapFade < 0.5);
   };
@@ -503,11 +560,12 @@ const buildOrbitScene = (
     const width = canvas.clientWidth || 1;
     const height = canvas.clientHeight || 1;
     labels.length = 0;
-    for (const id of ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune']) {
+    for (const stop of STOPS) {
+      const { id } = stop;
       solar.positionOf(id, scratch);
       const distance = scratch.distanceTo(camera.position);
       scratch.project(camera);
-      const radius = (stopExtent(findStop(id)) / (distance * TAN_HALF_FOV)) * (height / 2);
+      const radius = ((stopExtent(stop) * solar.scaleOf(stop, overview, isPortrait)) / (distance * TAN_HALF_FOV)) * (height / 2);
       labels.push({
         id,
         x: ((scratch.x + 1) / 2) * width,
@@ -519,9 +577,79 @@ const buildOrbitScene = (
     labelListener(labels);
   };
 
+  /** Start judging the frame rate (see assess). */
+  function startAssessment(now) {
+    assessing = { startedAt: now, last: now, intervals: [] };
+  }
+
+  /**
+   * Compile shaders for the way frames will be drawn, off the main thread
+   * where the browser can, then draw them once out of sight: drivers put some
+   * of the work off until first use. Programs differ between the canvas and
+   * the linear target the glow pass draws into, so the target must match.
+   */
+  const warmUp = async (planets, withBloom) => {
+    const target = withBloom ? new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 }) : null;
+    /** Runs `action` with exactly `planets` shown and nothing culled. */
+    const inScene = (action) => {
+      const { children } = solar.group;
+      const wasShown = [solar.group, ...children].map((object) => object.visible);
+      const culled = [];
+      solar.group.visible = planets.length > 0;
+      for (const child of children) child.visible = planets.includes(child);
+      scene.traverse((object) => {
+        if (object.frustumCulled) culled.push(object);
+        object.frustumCulled = false;
+      });
+      // Only the canvas itself (no target) gets tone mapping, which is part of a program.
+      renderer.setRenderTarget(target);
+      const result = action();
+      renderer.setRenderTarget(null);
+      for (const object of culled) object.frustumCulled = true;
+      [solar.group, ...children].forEach((object, index) => {
+        object.visible = wasShown[index];
+      });
+      return result;
+    };
+    await inScene(() => renderer.compileAsync(scene, camera));
+    if (disposed) return;
+    inScene(() => renderer.render(scene, camera));
+    // Without a target that went to the canvas: cover it before the browser shows it.
+    if (!target && readyReported) draw();
+    target?.dispose();
+  };
+
+  /** The last step before going live, once every asset and shader is in: the poster is still showing. */
+  const finishPreparing = () => {
+    for (const texture of textures) renderer.initTexture(texture);
+    // The glow pass has shaders of its own; the canvas is still hidden.
+    draw();
+    isPrepared = true;
+  };
+
+  /**
+   * What the first flight out needs. Left to that flight, the planets' shaders
+   * froze it for half a second or more. `enterMap` waits for this, briefly.
+   */
+  let planetsPrepared = null;
+  const warmUpPlanets = async (withBloom) => {
+    // One at a time, with a frame in between, so the landing keeps moving.
+    for (const planet of [...solar.group.children]) {
+      if (disposed) return;
+      await warmUp([planet], withBloom);
+      await new Promise((resolve) => window.setTimeout(resolve, WARM_UP_PAUSE_MS));
+    }
+  };
+  const preparePlanets = () => {
+    planetsPrepared ??= warmUpPlanets(usesBloom()).catch(() => undefined).then(loadPlanetMaps);
+    return planetsPrepared;
+  };
+
   // ── Rendering ────────────────────────────────────────────────────────────
+  const usesBloom = () => Boolean(bloom && settings.bloom && !isPortrait);
+
   const draw = () => {
-    const useBloom = bloom && settings.bloom && !isPortrait;
+    const useBloom = usesBloom();
     // The composer tone-maps the screen too; lift it so it reads the same.
     screenMaterial.color.setScalar(useBloom ? 1.35 : 1);
     if (useBloom) bloom.render();
@@ -529,7 +657,7 @@ const buildOrbitScene = (
   };
 
   const render = (now) => {
-    const isFirstVisible = !readyReported && pendingAssets === 0;
+    const isFirstVisible = !readyReported;
     // The visitor first sees the scene on this frame, so its clock starts now
     // and this frame is drawn at t = 0, the moment the poster shows.
     if (isFirstVisible) startedAt = now;
@@ -541,7 +669,9 @@ const buildOrbitScene = (
     if (isFirstVisible) {
       readyReported = true;
       onReady?.();
-      if (!frozen) assessing = { startedAt: now, last: now, intervals: [] };
+      if (!frozen) {
+        startAssessment(now);
+      }
     }
   };
 
@@ -549,35 +679,42 @@ const buildOrbitScene = (
    * Step down a rung. Pixel ratio, glow and frame cap change now; the Earth
    * map and the noise octaves stay those of the rung the scene started on.
    */
-  const setQuality = (next) => {
+  const setQuality = async (next) => {
+    if (bloom && !QUALITY_SETTINGS[next].bloom) {
+      // Without the glow pass frames go straight to the canvas, which needs other programs.
+      await warmUp([...solar.group.children], false).catch(() => undefined);
+      if (disposed) return;
+    }
     quality = next;
     settings = QUALITY_SETTINGS[quality];
     if (!settings.bloom && bloom) {
       bloom.dispose();
       bloom = null;
     }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, settings.maxPixelRatio));
     resize();
   };
 
-  /** After going live (and after each step down): is this device keeping up? */
+  /**
+   * After going live, on arriving at each view and after each step down: is
+   * this device keeping up? Flights are not judged (flyTo ends the check).
+   */
   const assess = (now) => {
     if (!assessing) return;
-    if (view !== 'home' || flight) {
-      // The visitor is already flying around: judge only the quiet landing.
-      assessing = null;
-      return;
-    }
     assessing.intervals.push(now - assessing.last);
     assessing.last = now;
     if (!isAssessmentComplete(assessing.intervals, now - assessing.startedAt)) return;
 
     const verdict = assessFrames(assessing.intervals, quality);
     assessing = null;
+    // Only now, so the work does not count against the device.
+    if (verdict === 'keep') preparePlanets();
     if (verdict === 'down') {
-      setQuality(nextQuality(quality));
-      assessing = { startedAt: now, last: now, intervals: [] };
-    } else if (verdict === 'give-up') {
+      // A flight that starts meanwhile is judged when it arrives.
+      setQuality(nextQuality(quality)).then(() => {
+        if (!disposed && !flight) startAssessment(performance.now());
+      });
+    } else if (verdict === 'give-up' && view === 'home') {
+      // Only from the landing: someone already at a planet keeps the map, on the lowest rung.
       onGiveUp?.();
     }
   };
@@ -585,6 +722,7 @@ const buildOrbitScene = (
   const loop = (now) => {
     if (disposed) return;
     frame = requestAnimationFrame(loop);
+    if (!isPrepared) return;
     const capped = settings.fpsCap > 0 && !flight && !assessing && readyReported;
     if (capped && now - lastRenderAt < 1000 / settings.fpsCap - 2) return;
     render(now);
@@ -702,6 +840,7 @@ const buildOrbitScene = (
   // ── Assets ───────────────────────────────────────────────────────────────
   const settle = () => {
     pendingAssets -= 1;
+    if (pendingAssets === 0 && !disposed) finishPreparing();
   };
   const loader = new TextureLoader();
   const keep = (texture) => {
@@ -733,28 +872,47 @@ const buildOrbitScene = (
   loadTexture(loader, moonUrl, {
     onSettle: settle,
     onLoad: (texture) => {
-      if (keep(texture)) earth.moon.material.uniforms.uMap.value = texture;
+      if (keep(texture)) setBodyMap(earth.moon.material, texture);
     },
   });
-  if (settings.bloom) {
-    import('./scene/postfx.js')
-      .then(({ createBloom }) => {
-        // Disposed, or already stepped down to a rung without glow.
-        if (disposed || !settings.bloom) return;
-        bloom = createBloom(renderer, scene, camera);
-        resize();
-      })
+  const loadPlanetMaps = () => {
+    if (disposed) return;
+    for (const [id, urls] of Object.entries(PLANET_MAPS)) {
+      loadTexture(loader, large ? urls.large : urls.small, {
+        // Without its map a planet keeps its procedural surface.
+        onSettle: () => undefined,
+        onLoad: (texture) => {
+          if (!keep(texture)) return;
+          renderer.initTexture(texture);
+          solar.setMap(id, texture);
+        },
+      });
+    }
+  };
+  const loadBloom = async () => {
+    try {
+      const { createBloom } = await import('./scene/postfx.js');
+      if (disposed) return;
+      bloom = createBloom(renderer, scene, camera);
+      resize();
+    } catch {
       // No glow is fine: the scene renders directly.
-      .catch(() => undefined)
-      .finally(settle);
-  }
+    }
+  };
+  /** Alongside the textures: neither waits for the other. If it fails, shaders compile when first drawn. */
+  const compileHome = async () => {
+    if (settings.bloom) await loadBloom();
+    if (!disposed) await warmUp([], usesBloom());
+  };
 
   resize();
+  compileHome().catch(() => undefined).finally(settle);
   start();
 
   // ── API ──────────────────────────────────────────────────────────────────
   const dock = () => {
     if (disposed || view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
+    mapRequest += 1;
     dockDurationMs = view === 'home' && !flight ? SCENE_DOCK_MS : MAP_DOCK_MS;
     selectedId = null;
     return flyTo('docked', dockDurationMs, {
@@ -771,16 +929,21 @@ const buildOrbitScene = (
   const enterMap = () => {
     if (view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
     selectedId = null;
-    return flyTo('map', HOME_TO_MAP_MS);
+    const ready = Promise.race([preparePlanets(), new Promise((resolve) => window.setTimeout(resolve, MAP_WAIT_MS))]);
+    const request = ++mapRequest;
+    // Left the map, or chose a planet, while waiting: that flight has the camera now.
+    return ready.then(() => (request === mapRequest ? flyTo('map', HOME_TO_MAP_MS) : undefined));
   };
 
   const exitMap = () => {
+    mapRequest += 1;
     if (view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
     selectedId = null;
     return flyTo('home', MAP_TO_HOME_MS);
   };
 
   const focusStop = (id) => {
+    mapRequest += 1;
     if (view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
     if (id === null || !findStop(id)) {
       selectedId = null;
@@ -854,12 +1017,12 @@ const buildOrbitScene = (
     // Textures bound as shader uniforms are not `material.map`.
     for (const texture of textures) texture.dispose();
     sky.dispose();
+    solar.dispose();
     bloom?.dispose();
     renderer.dispose();
     // A detached canvas keeps its context alive until garbage collection.
     renderer.forceContextLoss();
   };
-
 
   return {
     dock,

@@ -26,7 +26,10 @@ export const actionCommands = [
     I'm an <strong>AI &amp; Data Science</strong> undergraduate (year 2 of 3, Year 1 average 77.8 %) at H-FARM College (University of Chichester, UK) who learns by building and shipping. My lead project is <strong>FloodFusion</strong>: flood maps from Sentinel-1 radar, scoring 0.419 IoU against 0.321 for the operational Copernicus GFM on the 34 Copernicus EMS floods it covers (descriptive; a pre-registered blind test is running). I also built <strong>MDlearn</strong> (spaced-repetition courses, on npm and as desktop apps), <strong>SciNet</strong> (an open-source 3D map of scientific papers) and <strong>LaCasitaOS</strong> (a co-living app with Stripe billing and an Android build).
   </div>
   <div style="margin-bottom: 12px; line-height: 1.5;">
-    I hosted ESA's <strong>&ldquo;Space Isn't the Limit&rdquo;</strong> at H-FARM, mentor hackathons with the <strong>MIT Edgerton Center</strong>, am a <strong>Brand Ambassador</strong> for Audi We Generation (1 of 5 from 1,300+), and won <strong>1st place (team)</strong> at the EssilorLuxottica × Forbes Next Leaders Business Game. Building AI for Earth observation.
+    I hosted ESA's <strong>&ldquo;Space Isn't the Limit&rdquo;</strong> at H-FARM, mentored hackathons with the <strong>MIT Edgerton Center</strong> from 2025 to 2026, was a <strong>Brand Ambassador</strong> for Audi We Generation from May to November 2026 (1 of 5 from 1,300+), and won <strong>1st place (team)</strong> at the EssilorLuxottica × Forbes Next Leaders Business Game. Building AI for Earth observation.
+  </div>
+  <div style="margin-bottom: 12px; line-height: 1.5;">
+    How I work: AI coding agents write most of my code. I decide what to build, design the tests and review the result.
   </div>
   <div style="margin-bottom: 12px;">Start here: <span class="command-highlight" data-cmd="floodfusion">floodfusion</span> · <span class="command-highlight" data-cmd="projects">projects</span> · <span class="command-highlight" data-cmd="experience">experience</span></div>
   <div class="whoami-row"><span class="whoami-label">email</span><span class="whoami-value"><a href="mailto:clerici.teo5@gmail.com">clerici.teo5@gmail.com</a></span></div>

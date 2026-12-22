@@ -26,6 +26,18 @@ export const toSemantic = (html, { command = (_cmd, label) => label } = {}) =>
     .replace(/&nbsp;/g, ' ')
     .trim();
 
+/**
+ * Drops the list items whose bold name contains one of `names`: the map shows
+ * those projects as cards, so the list below must not repeat them.
+ *
+ * @param {string} html Output of toSemantic().
+ * @param {readonly string[]} names
+ */
+export const withoutItems = (html, names) =>
+  html.replace(/<li>\s*<strong>([^<]*)<\/strong>[\s\S]*?<\/li>\s*/g, (item, title) =>
+    names.some((name) => title.includes(name)) ? '' : item
+  );
+
 /** Wraps list items in `<ul>`, or every line in `<p>` when there are none. */
 export const wrapList = (html) =>
   html.includes('<li>')

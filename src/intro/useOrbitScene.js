@@ -89,6 +89,7 @@ const resolved = () => Promise.resolve();
  *   satellite; `onStopSelect` when they click a planet in the map.
  * @returns {{
  *   isLive: boolean,
+ *   hasFailed: boolean,
  *   dock: () => Promise<void> | null,
  *   getDockMs: () => number | null,
  *   enterMap: () => Promise<void>,
@@ -97,13 +98,15 @@ const resolved = () => Promise.resolve();
  *   setLabelListener: (listener: Function | null) => void,
  *   cancel: () => void,
  * }}
- *   `dock()` starts the fly-in and resolves when it ends; null when the scene
+ *   `hasFailed`: there will be no live scene in this visit (no WebGL, a blocked
+ *   chunk, or a device too slow for it). `dock()` starts the fly-in and resolves when it ends; null when the scene
  *   is not running. `cancel()` gives the scene up for good (the visitor docked
  *   on the poster before it was ready), so no context is created just to be
  *   torn down a moment later.
  */
 export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onStopSelect }) => {
   const [isLive, setIsLive] = useState(false);
+  const [hasFailed, setHasFailed] = useState(false);
   const sceneRef = useRef(null);
   const isAbandonedRef = useRef(false);
   const qualityRef = useLatestRef(quality);
@@ -140,11 +143,13 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
             writeStorage('sessionStorage', SCENE_FALLBACK_KEY, 'true');
             console.warn('Orbit scene too slow on this device, keeping the still image.');
             abandon();
+            setHasFailed(true);
           },
         });
       } catch (error) {
         // No WebGL, a blocked chunk, a lost network: the poster is the landing.
         console.warn('Orbit scene unavailable, keeping the still image.', error);
+        if (!cancelled) setHasFailed(true);
       }
     };
 
@@ -165,5 +170,5 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
   const focusStop = useCallback((id) => sceneRef.current?.focusStop(id) ?? resolved(), []);
   const setLabelListener = useCallback((listener) => sceneRef.current?.setLabelListener(listener), []);
 
-  return { isLive, dock, getDockMs, enterMap, exitMap, focusStop, setLabelListener, cancel: abandon };
+  return { isLive, hasFailed, dock, getDockMs, enterMap, exitMap, focusStop, setLabelListener, cancel: abandon };
 };

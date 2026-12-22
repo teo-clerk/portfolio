@@ -2,36 +2,38 @@ export const cvData = {
     'about': `
 <span class="section-title">PROFESSIONAL SUMMARY</span>
 <strong>AI &amp; Data Science</strong> undergraduate (<strong>year 2 of 3</strong>) at <strong>H-FARM College</strong> (University of Chichester, UK) with a <strong>builder's mindset</strong>: I learn by building and shipping, from <strong>open-source AI tools</strong> to working <strong>hardware</strong>.
-Trilingual <strong>MIT-affiliated hackathon mentor</strong> and campus-club founder, building <strong>AI for Earth observation</strong> and <strong>AI learning tools</strong>.
+Trilingual campus-club founder who mentored at <strong>MIT-affiliated hackathons</strong> (2025–2026), building <strong>AI for Earth observation</strong> and <strong>AI learning tools</strong>.
+<strong>AI coding agents write most of my code</strong>; I decide what to build, design the tests and review the result.
 `,
     'floodfusion': `
 <span class="section-title">FEATURED PROJECT — FLOODFUSION</span>
 <span class="list-item"><strong>FloodFusion</strong> — calibrated flood maps from Sentinel-1 radar, with optional Sentinel-2 (Aug 2026 – Present)
-   <br>&nbsp;&nbsp;<a href="https://github.com/teo-clerk/floodfusion" target="_blank" rel="noopener noreferrer">Repository</a> · <a href="https://github.com/teo-clerk/floodfusion/releases/tag/v1.2.0" target="_blank" rel="noopener noreferrer">release v1.2.0 (MIT)</a> · <a href="https://github.com/teo-clerk/floodfusion/blob/main/paper/paper_v12.pdf" target="_blank" rel="noopener noreferrer">11-page preprint</a> · <a href="https://teo-clerk.github.io/floodfusion/arena.html" target="_blank" rel="noopener noreferrer">Arena</a>
+   <br>&nbsp;&nbsp;<a href="https://github.com/teo-clerk/floodfusion" target="_blank" rel="noopener noreferrer">Repository</a> · <a href="https://github.com/teo-clerk/floodfusion/releases/tag/v1.3.0" target="_blank" rel="noopener noreferrer">release v1.3.0 (MIT)</a> · <a href="https://doi.org/10.31223/X5FZ4M" target="_blank" rel="noopener noreferrer">15-page preprint (EarthArXiv)</a> · <a href="https://teo-clerk.github.io/floodfusion/arena.html" target="_blank" rel="noopener noreferrer">Arena</a>
    <br>&nbsp;&nbsp;Stack: Python, PyTorch, TerraTorch, pystac, rasterio, xarray, Docker.</span>
 
 <span class="list-item"><strong>Problem.</strong> Flood maps an emergency duty officer can act on: calibrated, with a mask for where not to trust them, using Sentinel-2 only where the sky is clear.</span>
 
 <span class="list-item"><strong>Physics.</strong> Refined Lee speckle filter; slope, local incidence, shadow/layover and HAND terrain masks from Copernicus DEM; a Range–Doppler geocoder checked against ESA's geolocation tie points to 0.1 px.</span>
 
-<span class="list-item"><strong>Model.</strong> Gated cross-attention fusion: radar always on, optical admitted per pixel by a quality gate, so a closed gate is the radar-only path. About 19 M parameters, 6 ms per 256×256 chip on a laptop RTX 4060. v1.2 adds a seasonal radar reference (same orbit, one year earlier).</span>
+<span class="list-item"><strong>Model.</strong> Gated cross-attention fusion: radar always on, optical admitted per pixel by a quality gate, so a closed gate is the radar-only path. 18.2 M parameters, 6 ms per 256×256 chip on a laptop RTX 4060. v1.2 adds a seasonal radar reference (same orbit, one year earlier).</span>
 
 <span class="list-item"><strong>Data and product.</strong> Trained on Kuro Siwo and GEOID-Flood labels (7,006 chips, 138 floods), open data only. Threshold derived from a stated cost of misses vs false alarms, with conformal miss-rate control; output as Copernicus GFM-style COG layers plus a STAC 1.0 Item.</span>
 
 <span class="list-item"><strong>Results</strong> (38 Copernicus EMS flood activations, 2023–2026, mapped on non-Sentinel radar; frozen models scored once; descriptive).
    <br>&nbsp;&nbsp;• <strong>IoU 0.417</strong> at its own threshold, vs 0.405 for a fairly trained TerraMind-base + LoRA (not significant) and 0.373 for the physics baseline.
    <br>&nbsp;&nbsp;• On the 34 floods the operational <strong>Copernicus GFM</strong> covers: <strong>0.419 vs 0.321</strong> (+0.098, better on 25 of 34, Holm p = 0.001).
-   <br>&nbsp;&nbsp;• Forlì, May 2023 (EMSR664), zero-shot against the Copernicus EMS delineation: IoU 0.507; 28.0 km² flooded in both.</span>
+   <br>&nbsp;&nbsp;• Forlì, May 2023 (EMSR664), zero-shot against the Copernicus EMS delineation: IoU 0.507; 28.0 km² flooded in both.
+   <br>&nbsp;&nbsp;• The ceiling (v1.3, exploratory): two Copernicus EMS maps of the same area, made up to 24 h apart, agree at only 0.520 IoU.</span>
 
-<span class="list-item"><strong>Evaluation.</strong> Pre-registered protocols for v1.1 and v1.2; models frozen at a git tag, and every new eligible Copernicus EMS flood scored into a <strong>sealed, hash-chained blind-test ledger</strong> until 20 activations or end-2027. 1,099 tests, 81.9 % coverage, every report tied to a git SHA.</span>
+<span class="list-item"><strong>Evaluation.</strong> Pre-registered protocols for v1.1 and v1.2; models frozen at a git tag, and every new eligible Copernicus EMS flood scored into a <strong>sealed, hash-chained blind-test ledger</strong> until 20 activations or end-2027. 1,240 tests, 82.7 % coverage, every report tied to a git SHA.</span>
 
-<span class="list-item"><strong>What failed.</strong> A +0.265 IoU benchmark gain (Sen1Floods11, 0.608 vs 0.343) did not carry over to independent Copernicus maps; v1.1's win over TerraMind was a training bug, withdrawn in a <strong>published erratum</strong>; partly cloudy scenes still score lower with optical than without (0.254 vs 0.307).</span>
+<span class="list-item"><strong>What failed.</strong> A +0.265 IoU benchmark gain (Sen1Floods11, 0.608 vs 0.343) did not carry over to independent Copernicus maps; v1.1's win over TerraMind was a training bug, withdrawn in a <strong>published erratum</strong>; partly cloudy scenes still score lower with optical than without (0.254 vs 0.307); fine-tuning on Copernicus EMS labels made the model worse (−0.041 IoU), so v1.3 keeps the v1.2 model.</span>
 
 <span class="list-item"><strong>How it was built.</strong> With AI coding agents under my scientific direction; every paper number traces to a report.</span>
 `,
     'education': `
 <span class="section-title">EDUCATION</span>
-<span class="list-item"><strong>BSc (Hons) AI &amp; Data Science</strong>, year 2 of 3 (Sep 2025 – Expected May 2028)
+<span class="list-item"><strong>BSc (Hons) AI &amp; Data Science</strong>, year 2 of 3 (Sep 2025 – 2028, ending with a six-month internship)
    H-FARM College, Venice, Italy — degree awarded by the University of Chichester (UK)
    <br>&nbsp;&nbsp;• Year 1: <strong>77.8 % average</strong> (First-class standard), <strong>grade A in all six modules</strong>, incl. Algorithms &amp; Data Structures 84, Linear Algebra 81, Programming 80, Probability 77.
    <br>&nbsp;&nbsp;• Year 2 (2026/27): Fundamentals of Statistics, Databases, Software Engineering, Introduction to Machine Learning.
@@ -50,17 +52,17 @@ Trilingual <strong>MIT-affiliated hackathon mentor</strong> and campus-club foun
 <span class="list-item"><strong>Q&amp;A Moderator, Futurist Session with Toshi Anders Hoo</strong> @ H-FARM Campus, Venice (Sep 2026)
    <br>&nbsp;&nbsp;• Moderated a 30-minute live Q&amp;A, turning emerging-technology and foresight themes into sharp, accessible questions.</span>
 
-<span class="list-item"><strong>Brand Ambassador &amp; Content Creator</strong> @ Audi We Generation — Audi Italia (May 2026 – Present)
+<span class="list-item"><strong>Brand Ambassador &amp; Content Creator</strong> @ Audi We Generation — Audi Italia (May 2026 – Nov 2026)
    <br>&nbsp;&nbsp;• Selected as <strong>1 of 5</strong> representatives from <strong>1,300+ applicants</strong> for the 9th edition of this Audi × H-FARM programme.
-   <br>&nbsp;&nbsp;• Produce digital content and lead public discussions on innovation, technology, sustainability and the future of mobility.</span>
+   <br>&nbsp;&nbsp;• Produced digital content and led public discussions on innovation, technology, sustainability and the future of mobility.</span>
 
 <span class="list-item"><strong>Student Ambassador</strong> @ H-FARM College — Venice, Italy (Nov 2025 – Present)</span>
 
 <span class="list-item"><strong>Junior Consultant</strong> @ Lumina Consulting Agency — Venice, Italy (Oct 2025 – Present)
    <br>&nbsp;&nbsp;• Research-driven advisory for a student-led consultancy: business strategy, media &amp; communication, AI &amp; digital.</span>
 
-<span class="list-item"><strong>Educational Mentor</strong> @ MIT Edgerton Center &amp; Fundació CIC (Jan 2025 – Present)
-   <br>&nbsp;&nbsp;• Part of the <strong>MIT BCN Squad</strong>, running engineering design workshops worldwide.
+<span class="list-item"><strong>Educational Mentor</strong> @ MIT Edgerton Center &amp; Fundació CIC (Jan 2025 – Nov 2026)
+   <br>&nbsp;&nbsp;• Was part of the <strong>MIT BCN Squad</strong>, running engineering design workshops worldwide.
    <br>&nbsp;&nbsp;• Mentored teams from first idea to working prototype at <strong>MIT × CIC × UPC</strong> (Jan 2025), <strong>BCN Tech Projects × UPC</strong> (Aug 2025) and <strong>International Hackathon Mexico</strong> (Oct 2025, remote).
    <br>&nbsp;&nbsp;• CIC TechProjects 2025: taught the engineering process to a 12th-grade class.</span>
 
@@ -75,15 +77,15 @@ Trilingual <strong>MIT-affiliated hackathon mentor</strong> and campus-club foun
 <span class="list-item"><strong>FloodFusion</strong> — calibrated flood maps from Sentinel-1 radar, with optional Sentinel-2 (Aug 2026 – Present) — <a href="https://github.com/teo-clerk/floodfusion" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/floodfusion</a>
    <br>&nbsp;&nbsp;• Radar physics (speckle filter, terrain masks) plus a SAR–optical model; output as Copernicus GFM-style COG layers and a STAC item.
    <br>&nbsp;&nbsp;• On the 34 Copernicus EMS floods the operational Copernicus GFM covers: <strong>0.419 vs 0.321 IoU</strong> (+0.098, better on 25 of 34). Descriptive result; a pre-registered blind test is running.
-   <br>&nbsp;&nbsp;• <strong>1,099 tests</strong>, two published errata; <strong>v1.2.0</strong> public under the MIT licence with an 11-page preprint.
+   <br>&nbsp;&nbsp;• <strong>1,240 tests</strong>, two published errata; <strong>v1.3.0</strong> public under the MIT licence with a 15-page preprint on EarthArXiv.
    <br>&nbsp;&nbsp;• Stack: Python, PyTorch, TerraTorch, pystac, rasterio, xarray, Docker. Method, results and what failed: <span class="command-highlight" data-cmd="floodfusion">floodfusion</span></span>
 
-<span class="list-item"><strong>MDlearn</strong> — turns class files or a topic into compiler-checked, spaced-repetition courses (Oct 2026 – Present) — <a href="https://github.com/teo-clerk/MDlearn" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/MDlearn</a>
+<span class="list-item"><strong>MDlearn</strong> — turns class files or a topic into compiler-checked, spaced-repetition courses (Oct 2026 – Present) — <a href="https://github.com/MD-Learn/MD-Learn" target="_blank" rel="noopener noreferrer">github.com/MD-Learn/MD-Learn</a>
    <br>&nbsp;&nbsp;• Add PDFs, slides, code or just a topic: an AI writes courses with worked examples and exercises, a strict Markdown compiler checks them, and FSRS spaced repetition schedules review. Local-first: no account, no analytics.
    <br>&nbsp;&nbsp;• Ships on <strong>npm</strong> (<code>npx mdlearn studio</code>) and as <strong>desktop apps for Windows, macOS and Linux</strong>; a 15-tool MCP server lets AI assistants tutor from a course; interface in 5 languages.
-   <br>&nbsp;&nbsp;• <strong>v1.8.0</strong>, MIT licence. Stack: TypeScript, Node.js, React 19, Vite, Hono, Electron, Vitest, Playwright.</span>
+   <br>&nbsp;&nbsp;• <strong>v1.9.1</strong>, MIT licence. Stack: TypeScript, Node.js, React 19, Vite, Hono, Electron, Vitest, Playwright.</span>
 
-<span class="list-item"><strong>SciNet</strong> — open-source 3D map of a scientific PDF library (2026 – Present) — <a href="https://github.com/teo-clerk/SciNet" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/SciNet</a>
+<span class="list-item"><strong>SciNet</strong> — open-source 3D map of a scientific PDF library (Aug 2026 – Present) — <a href="https://github.com/teo-clerk/SciNet" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/SciNet</a>
    <br>&nbsp;&nbsp;• Turns a folder of scientific PDFs into a 3D map you can explore by topic: OCR, embeddings, UMAP/HDBSCAN clustering and plain-language names for each region.
    <br>&nbsp;&nbsp;• Runs on one <strong>8 GB laptop GPU</strong> with no cloud calls by default; tested on a <strong>506-paper</strong> library.
    <br>&nbsp;&nbsp;• Search by meaning or exact phrase, filters on measured quantities in 18 SI units, and an MCP server so AI coding assistants can read the library.
@@ -105,9 +107,9 @@ Trilingual <strong>MIT-affiliated hackathon mentor</strong> and campus-club foun
    <br>&nbsp;&nbsp;• Vision-model descriptions, trilingual stories and generated music per artwork, a 3D viewer and account-free checkout.
    <br>&nbsp;&nbsp;• Stack: Next.js, Prisma/Supabase, Stripe.</span>
 
-<span class="list-item"><strong>Interactive Terminal Portfolio</strong> — <a href="https://github.com/teo-clerk" target="_blank" rel="noopener noreferrer">github.com/teo-clerk</a>
+<span class="list-item"><strong>Interactive Terminal Portfolio</strong> — <a href="https://github.com/teo-clerk/portfolio" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/portfolio</a>
    <br>&nbsp;&nbsp;• The very site you're exploring right now.
-   <br>&nbsp;&nbsp;• Built with <strong>React 19</strong>: a <strong>Three.js</strong> orbit scene as the front door (lazy-loaded, desktop only), hand-written <strong>WebGL2 GLSL shaders</strong> behind the terminal, glassmorphism UI.
+   <br>&nbsp;&nbsp;• Built with <strong>React 19</strong>: a <strong>Three.js</strong> solar system as the front door (lazy-loaded, on phones and desktops), hand-written <strong>WebGL2 GLSL shaders</strong> behind the terminal, glassmorphism UI.
    <br>&nbsp;&nbsp;• Features: streaming AI assistant, typewriter animations, mini-games, hidden easter eggs, theme switching.</span>
 
 <span class="list-item"><strong>H-Altura Club</strong> (Founder &amp; Coordinator) @ H-FARM Campus (2025 – Present) — <a href="https://www.instagram.com/haltura.club/" target="_blank" rel="noopener noreferrer">@haltura.club</a>
@@ -140,8 +142,8 @@ Trilingual <strong>MIT-affiliated hackathon mentor</strong> and campus-club foun
 `,
     'publications': `
 <span class="section-title">PUBLICATIONS</span>
-<span class="list-item"><strong>Labels, Thresholds and a Blind Test: Evaluating Sentinel-1 Flood Segmentation Against Independent Copernicus EMS Maps</strong> — T. Clerici Jurado, preprint, 11 pp., Oct 2026 (not peer reviewed) — <a href="https://github.com/teo-clerk/floodfusion/blob/main/paper/paper_v12.pdf" target="_blank" rel="noopener noreferrer">PDF</a>
-   <br>&nbsp;&nbsp;• The FloodFusion v1.2 technical paper, with a one-page extended abstract.</span>
+<span class="list-item"><strong>Labels, Thresholds and the Reference Itself: Evaluating Sentinel-1 Flood Segmentation Against Copernicus EMS Maps, with a Preregistered Blind Test</strong> — T. Clerici Jurado, EarthArXiv preprint, 15 pp., Nov 2026 (not peer reviewed) — <a href="https://doi.org/10.31223/X5FZ4M" target="_blank" rel="noopener noreferrer">doi:10.31223/X5FZ4M</a>
+   <br>&nbsp;&nbsp;• The FloodFusion paper: how far benchmark scores carry over to operational flood maps, and what limits them there.</span>
 `,
     'awards': `
 <span class="section-title">AWARDS &amp; COMPETITIONS</span>
@@ -177,7 +179,7 @@ AI &amp; Machine Learning, Astrophysics, High-Altitude Hiking, Astrophotography,
 export const whoamiText = `
 <div class="whoami-card">
   <div class="whoami-row"><span class="whoami-label">name</span><span class="whoami-value">Teo Clerici Jurado</span></div>
-  <div class="whoami-row"><span class="whoami-label">role</span><span class="whoami-value">AI &amp; Data Science Student · Builder · Mentor</span></div>
+  <div class="whoami-row"><span class="whoami-label">role</span><span class="whoami-value">AI &amp; Data Science Student · Builder</span></div>
   <div class="whoami-row"><span class="whoami-label">location</span><span class="whoami-value">Venice, Italy (H-FARM College)</span></div>
   <div class="whoami-row"><span class="whoami-label">languages</span><span class="whoami-value">ES · IT · CA · EN · FR</span></div>
   <div class="whoami-row"><span class="whoami-label">stack</span><span class="whoami-value">Python · PyTorch · Sentinel-1/2 · FastAPI · TypeScript/React · Docker</span></div>

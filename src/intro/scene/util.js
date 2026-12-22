@@ -3,7 +3,8 @@
  */
 import { MathUtils, Matrix4, MeshStandardMaterial, Quaternion, Vector3 } from 'three';
 
-export const easeInOutCubic = (t) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
+/** Ease with zero speed and zero acceleration at both ends. `t` in 0..1. */
+export const smootherstep = (t) => t * t * t * (t * (t * 6 - 15) + 10);
 export const clamp01 = (t) => Math.min(1, Math.max(0, t));
 export const smoothstep = (edge0, edge1, x) => {
   const t = clamp01((x - edge0) / (edge1 - edge0));

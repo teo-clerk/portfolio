@@ -14,7 +14,7 @@
  */
 import { MathUtils, Quaternion, Vector2, Vector3 } from 'three';
 
-import { clamp01, easeInOutCubic } from './util';
+import { clamp01, smootherstep } from './util';
 
 /** @typedef {{ target: Vector3, direction: Vector3, distance: number, up: Vector3, shift: Vector2 }} Pose */
 
@@ -49,6 +49,7 @@ export const poseFromCamera = (out, camera, target) => {
 
 const turn = new Quaternion();
 const partial = new Quaternion();
+const side = new Vector3();
 const rotate = (out, from, to, k) => {
   turn.setFromUnitVectors(from, to);
   partial.identity().slerp(turn, k);
@@ -60,9 +61,11 @@ const rotate = (out, from, to, k) => {
  * @param {Pose} from
  * @param {Pose} to
  * @param {number} k Linear progress, 0..1 (eased here).
+ * @param {number} [arc] How far (radians) the path bows upwards at its middle,
+ *   so a flight between planets sweeps over the system instead of cutting straight across.
  */
-export const interpolatePose = (out, from, to, k) => {
-  const e = easeInOutCubic(clamp01(k));
+export const interpolatePose = (out, from, to, k, arc = 0) => {
+  const e = smootherstep(clamp01(k));
   const logFrom = Math.log(from.distance);
   const logTo = Math.log(to.distance);
   const span = from.target.distanceTo(to.target);
@@ -83,6 +86,12 @@ export const interpolatePose = (out, from, to, k) => {
 
   rotate(out.direction, from.direction, to.direction, e);
   rotate(out.up, from.up, to.up, e);
+  if (arc !== 0) {
+    // Never past the pole: there the view would flip over.
+    const room = Math.max(0, out.direction.angleTo(out.up) - 0.35);
+    side.crossVectors(out.direction, out.up).normalize();
+    out.direction.applyAxisAngle(side, Math.min(room, arc) * Math.sin(Math.PI * e)).normalize();
+  }
   out.shift.lerpVectors(from.shift, to.shift, e);
   return out;
 };
@@ -119,19 +128,20 @@ export const applyPose = (camera, pose) => {
 };
 
 /**
- * @param {{ from: Pose, to: () => Pose, durationMs: number, now: number }} options
+ * @param {{ from: Pose, to: () => Pose, durationMs: number, now: number, arc?: number }} options
  *   `to` is read every frame, so a flight can end on a moving planet.
  */
-export const createFlight = ({ from, to, durationMs, now }) => ({
+export const createFlight = ({ from, to, durationMs, now, arc = 0 }) => ({
   from: copyPose(createPose(), from),
   to,
   durationMs,
+  arc,
   startedAt: now,
 });
 
 /** @returns {boolean} Whether the flight has arrived. */
 export const stepFlight = (flight, now, out) => {
   const k = clamp01((now - flight.startedAt) / flight.durationMs);
-  interpolatePose(out, flight.from, flight.to(), k);
+  interpolatePose(out, flight.from, flight.to(), k, flight.arc);
   return k >= 1;
 };

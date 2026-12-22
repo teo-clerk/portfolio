@@ -44,8 +44,9 @@ const BAND_NORMAL = new Vector3(-0.46, -0.86, 0.22).normalize();
 /** Brightest stretch of the band (towards the galactic centre). */
 const BAND_CENTRE = new Vector3(0.62, -0.28, -0.73).normalize();
 
-const BAKE_WIDTH = 1024;
-const BAKE_HEIGHT = 512;
+/** Width of the painted band, twice its height. Narrower where memory is tighter. */
+const BAKE_WIDTH = Object.freeze({ fine: 3072, coarse: 1536 });
+const FINE_DETAIL = 5;
 
 const bakeMaterial = (detail) =>
   new ShaderMaterial({
@@ -79,26 +80,30 @@ const bakeMaterial = (detail) =>
         float bulge = exp(-pow(distance(d, uCentre), 2.0) * 3.2);
 
         float clouds = fbm(d * 4.0);
-        float fine = fbm(d * 13.0 + 7.0);
-        float dust = smoothstep(0.47, 0.64, fbm(d * 8.5 + 3.0));
+        float fine = fbm(d * 26.0 + 7.0);
+        // Dust lanes: warped noise, so they are torn filaments and not round smudges.
+        vec3 torn = vec3(fbm(d * 9.0), fbm(d * 9.0 + 5.2), fbm(d * 9.0 + 9.7)) - 0.5;
+        float dust = smoothstep(0.4, 0.72, fbm(d * 11.0 + torn * 3.0 + 3.0));
 
         vec3 cool = vec3(0.30, 0.37, 0.64);
-        vec3 warm = vec3(0.92, 0.74, 0.56);
+        vec3 warm = vec3(0.86, 0.66, 0.62);
         vec3 colour = mix(cool, warm, clamp(core * 0.5 + bulge * 0.7, 0.0, 1.0));
         float light = band * (0.35 + 0.8 * clouds) + core * 0.6 * fine + bulge * band * 0.6;
-        light *= 1.0 - 0.8 * dust * (core + bulge * 0.6);
+        light *= 1.0 - 0.55 * dust * min(core + bulge * 0.6, 1.0);
+        // Unresolved stars, as a fine grain in the brightest parts.
+        light *= 0.75 + 0.5 * noise3(d * 210.0);
 
         // A faint violet wash away from the band, so the sky is not flat black.
         vec3 wash = vec3(0.06, 0.04, 0.11) * smoothstep(0.35, 0.8, fbm(d * 2.2 + 11.0));
-        gl_FragColor = vec4(colour * light * 0.062 + wash * 0.35, 1.0);
+        gl_FragColor = vec4(colour * light * 0.046 + wash * 0.35, 1.0);
       }
     `,
     depthTest: false,
     depthWrite: false,
   });
 
-const createBakeTarget = () =>
-  new WebGLRenderTarget(BAKE_WIDTH, BAKE_HEIGHT, {
+const createBakeTarget = (width) =>
+  new WebGLRenderTarget(width, width / 2, {
     type: HalfFloatType,
     minFilter: LinearFilter,
     magFilter: LinearFilter,
@@ -171,7 +176,7 @@ const starLayer = (random, count, { size, opacity, inBand = false }) => {
  */
 export const buildSky = (renderer, { detail }) => {
   const group = new Group();
-  const target = createBakeTarget();
+  const target = createBakeTarget(detail >= FINE_DETAIL ? BAKE_WIDTH.fine : BAKE_WIDTH.coarse);
   bakeMilkyWay(renderer, detail, target);
 
   const dome = new Mesh(

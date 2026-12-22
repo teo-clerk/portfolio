@@ -3,6 +3,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { useLatestRef } from '../hooks/useLatestRef';
 import { computePosterZoom, POSTER_DOCK_MS, SCENE_DOCK_MS } from './introState';
 import { POSTER_META } from './posterMeta';
+import { STOPS } from './stops';
 import { useOrbitScene } from './useOrbitScene';
 
 import posterLandscapeAvif from './assets/orbit-poster-landscape.avif';
@@ -42,8 +43,9 @@ const isInteractive = (target) => Boolean(target?.closest?.('a, button, input, t
  * The front door: who this is and four ways in, as ordinary HTML that works
  * without typing a command. Behind it sits the orbit backdrop: a still poster
  * on every device, with the live scene cross-faded over it where the device
- * can afford one. With the live scene up, the visitor can also fly out to the
- * solar-system map, where each planet holds a section of the CV.
+ * can afford one. From here the visitor can also open the solar-system map,
+ * where each planet holds a section of the CV: a flight with the live scene, a
+ * flat page without it.
  *
  * @param {{
  *   mode: 'scene' | 'poster' | 'static',
@@ -77,7 +79,10 @@ const Landing = ({ mode, quality, onDock }) => {
     onActivate: (target) => dock(target === 'satellite' ? 'floodfusion' : null),
     onStopSelect: (id) => selectStop(id),
   });
-  const isMapAvailable = mode === 'scene' && scene.isLive && !isDocking;
+  // Without a live scene (reduced motion, no WebGL, a slow device) the same map
+  // opens as a flat page: the strip and the panels, no flying.
+  const isMapFlat = mode !== 'scene' || scene.hasFailed;
+  const isMapAvailable = (isMapFlat || scene.isLive) && !isDocking;
 
   function zoomIntoPoster() {
     const backdrop = backdropRef.current;
@@ -134,7 +139,7 @@ const Landing = ({ mode, quality, onDock }) => {
   function openMap() {
     if (!isMapAvailable || view === 'map') return;
     setView('map');
-    setStopId(null);
+    setStopId(isMapFlat ? STOPS[0].id : null);
     scene.enterMap();
   }
 
@@ -171,6 +176,12 @@ const Landing = ({ mode, quality, onDock }) => {
     // what that control says, so leave those alone; in the map, Enter belongs
     // to the map's own controls.
     const handleKeyDown = (event) => {
+      // The map handles Escape itself, once it is on screen. Until then, do not lose the key.
+      if (event.key === 'Escape' && viewRef.current === 'map' && !document.querySelector('.map')) {
+        event.preventDefault();
+        closeMapRef.current();
+        return;
+      }
       if (event.key !== 'Enter') return;
       // A held key must never dock. Preventing the default also stops a
       // repeated Enter from "clicking" the focused button: `exit` is run with
@@ -192,7 +203,7 @@ const Landing = ({ mode, quality, onDock }) => {
       window.removeEventListener('keydown', handleKeyDown);
       window.clearTimeout(timerRef.current);
     };
-  }, [dockRef, viewRef]);
+  }, [dockRef, viewRef, closeMapRef]);
 
   // Scroll down to fly out to the solar system; scroll up to come back.
   useEffect(() => {
@@ -224,8 +235,8 @@ const Landing = ({ mode, quality, onDock }) => {
 
   // Warm the map's chunk once the scene is up, so opening it is instant.
   useEffect(() => {
-    if (scene.isLive) loadSolarMap().catch(() => undefined);
-  }, [scene.isLive]);
+    if (scene.isLive || isMapFlat) loadSolarMap().catch(() => undefined);
+  }, [scene.isLive, isMapFlat]);
 
   // Back from the map: return focus to the control that opened it.
   useEffect(() => {
@@ -299,22 +310,20 @@ const Landing = ({ mode, quality, onDock }) => {
 
         {/* Space is reserved from the start, so the control fading in once the
             scene is live does not shift the layout. */}
-        {mode === 'scene' && (
-          <button
-            ref={exploreRef}
-            type="button"
-            className="intro-explore"
-            data-ready={isMapAvailable ? 'true' : undefined}
-            disabled={!isMapAvailable}
-            onClick={openMap}
-          >
-            <span className="intro-explore-orbit" aria-hidden="true" />
-            <span className="intro-explore-text">
-              <strong>Explore the solar system</strong>
-              <span>Every planet holds part of the CV</span>
-            </span>
-          </button>
-        )}
+        <button
+          ref={exploreRef}
+          type="button"
+          className="intro-explore"
+          data-ready={isMapAvailable ? 'true' : undefined}
+          disabled={!isMapAvailable}
+          onClick={openMap}
+        >
+          <span className="intro-explore-orbit" aria-hidden="true" />
+          <span className="intro-explore-text">
+            <strong>Explore the solar system</strong>
+            <span>Every planet holds part of the CV</span>
+          </span>
+        </button>
 
         <p className="intro-hint">
           The site is a terminal you can type into. Press <kbd>Enter</kbd> to fly in, or use the buttons: no typing
@@ -331,6 +340,7 @@ const Landing = ({ mode, quality, onDock }) => {
             onExit={closeMap}
             onDock={dock}
             registerLabels={scene.setLabelListener}
+            isFlat={isMapFlat}
           />
         </Suspense>
       )}

@@ -163,6 +163,14 @@ describe('the 3D scene stays in its lazy chunk', () => {
     expect(phones).toBeLessThan(150_000);
   });
 
+  // Fetched after the landing is live, for the map.
+  it('keeps the planet maps within budget', () => {
+    const names = ['jupiter', 'mars', 'mercury'];
+    const total = (suffix) => names.reduce((sum, name) => sum + statSync(join(SRC, `intro/assets/planets/${name}${suffix}.webp`)).size, 0);
+    expect(total('')).toBeLessThan(400_000);
+    expect(total('-1k')).toBeLessThan(150_000);
+  });
+
   it('keeps the poster metadata in step with the rendered posters', async () => {
     const { POSTER_META } = await import('../src/intro/posterMeta.js');
     for (const name of ['landscape', 'portrait']) {

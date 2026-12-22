@@ -3,12 +3,12 @@
  *
  * The surface is one shader: NASA Blue Marble by day, NASA Black Marble city
  * lights by night, procedural clouds drifting over both, sun glint on open
- * water and a warmer light along the terminator. Two shells add the
- * atmosphere: haze on the limb and a glow beyond it, both fading on the night
- * side.
+ * water, a warmer light along the terminator and faint starlight on the night
+ * side. scene/atmosphere.js adds the air around it.
  */
-import { AdditiveBlending, BackSide, Color, FrontSide, Group, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
+import { Group, Mesh, ShaderMaterial, SphereGeometry, Vector3 } from 'three';
 
+import { buildAtmosphere } from './atmosphere';
 import { createBodyMaterial, BODY } from './bodyMaterial';
 import { EARTH_CENTER, EARTH_RADIUS, MOON_POSITION, MOON_RADIUS } from './layout';
 import { globeOrientation, LIGHTING_GLSL, NOISE_GLSL } from './util';
@@ -18,8 +18,6 @@ const EARTH_FOCUS = { latitude: 38, longitude: 15 };
 /** Where EARTH_FOCUS points, and which way north runs from it (away from the camera). */
 const EARTH_FOCUS_DIRECTION = new Vector3(-0.06, 0.9, 0.44).normalize();
 const EARTH_NORTH_HINT = new Vector3(-0.2, 0, -1);
-
-const ATMOSPHERE_SCALE = 1.06;
 
 /** Radians per second: the globe turns slowly under the workstation; the clouds a little faster. */
 const EARTH_SPIN = 0.0072;
@@ -96,6 +94,8 @@ const surfaceFragment = /* glsl */ `
 
     float night = 1.0 - smoothstep(-0.2, 0.05, ndl);
     float cities = texture2D(uNight, vUv).r * uHasNight;
+    // Starlight: enough to make out the continents, not enough to look lit.
+    colour += mix(day, vec3(0.6), clouds) * vec3(0.55, 0.7, 1.0) * 0.035 * night;
     colour += vec3(1.0, 0.7, 0.4) * pow(cities, 1.25) * 1.6 * night * (1.0 - 0.85 * clouds);
 
     // Scattered blue light on the day-side limb.
@@ -107,48 +107,6 @@ const surfaceFragment = /* glsl */ `
     #include <colorspace_fragment>
   }
 `;
-
-const atmosphereMaterial = ({ side, strength, sunPosition }) =>
-  new ShaderMaterial({
-    side,
-    transparent: true,
-    depthWrite: false,
-    blending: AdditiveBlending,
-    uniforms: {
-      uColor: { value: new Color(0x6fb2ff) },
-      uDusk: { value: new Color(0xff8a4a) },
-      uSunPosition: { value: sunPosition },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vNormalW;
-      varying vec3 vPositionW;
-      void main() {
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vPositionW = world.xyz;
-        vNormalW = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform vec3 uColor;
-      uniform vec3 uDusk;
-      uniform vec3 uSunPosition;
-      varying vec3 vNormalW;
-      varying vec3 vPositionW;
-      void main() {
-        vec3 normal = normalize(vNormalW);
-        float facing = dot(normal, normalize(cameraPosition - vPositionW));
-        float sunSide = dot(normal, normalize(uSunPosition - vPositionW));
-        ${strength}
-        float day = 0.12 + 0.88 * smoothstep(-0.3, 0.45, sunSide);
-        float dusk = smoothstep(-0.25, 0.0, sunSide) * (1.0 - smoothstep(0.0, 0.3, sunSide));
-        vec3 colour = mix(uColor, uDusk, dusk * 0.55) * strength * day;
-        gl_FragColor = vec4(colour, strength * day);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
 
 /**
  * @param {{ sunPosition: Vector3, detail: number }} options
@@ -181,28 +139,8 @@ export const buildEarth = ({ sunPosition, detail }) => {
   const restOrientation = globeOrientation(EARTH_FOCUS, EARTH_FOCUS_DIRECTION, EARTH_NORTH_HINT);
   surface.quaternion.copy(restOrientation);
 
-  const haze = new Mesh(
-    new SphereGeometry(EARTH_RADIUS * 1.004, 96, 64),
-    atmosphereMaterial({
-      side: FrontSide,
-      sunPosition,
-      strength: 'float strength = pow(1.0 - clamp(facing, 0.0, 1.0), 3.0) * 0.55;',
-    })
-  );
-
-  // Glow outside the limb, on the back faces of a larger shell. `facing` runs
-  // from -LIMB at the planet's edge to 0 at the shell's own edge, so the glow
-  // is brightest against the surface and fades to nothing outward.
-  const limb = Math.sqrt(1 - 1 / ATMOSPHERE_SCALE ** 2).toFixed(4);
-  const glow = new Mesh(
-    new SphereGeometry(EARTH_RADIUS * ATMOSPHERE_SCALE, 96, 64),
-    atmosphereMaterial({
-      side: BackSide,
-      sunPosition,
-      strength: `float strength = pow(clamp(-facing / ${limb}, 0.0, 1.0), 2.6) * 0.6;`,
-    })
-  );
-  earth.add(surface, haze, glow);
+  const air = buildAtmosphere({ radius: EARTH_RADIUS, color: '#6fb2ff', dusk: '#ff8a4a', sunPosition });
+  earth.add(surface, ...air.shells);
 
   const moon = new Mesh(
     new SphereGeometry(MOON_RADIUS, 48, 32),

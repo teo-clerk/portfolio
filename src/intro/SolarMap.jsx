@@ -2,9 +2,12 @@ import { useEffect, useMemo, useRef } from 'react';
 
 import { resolveDeepLink } from '../commands/deepLink';
 import { cvData } from '../data/cvData';
+import { EARTH_PROJECT, FEATURED_PROJECTS } from '../data/featuredProjects';
 import { useLatestRef } from '../hooks/useLatestRef';
 import { escapeHtml } from '../utils/escapeHtml';
-import { toSemantic, wrapList } from '../utils/sectionHtml';
+import { toSemantic, withoutItems, wrapList } from '../utils/sectionHtml';
+import FeaturedProjects from './FeaturedProjects';
+import { layoutLabels } from './labelLayout';
 import { findStop, neighbourStop, STOPS, stopCommand } from './stops';
 
 import './solarMap.css';
@@ -22,43 +25,21 @@ const commandButton = (cmd, label) =>
  * cvData (no visitor input reaches it), cleaned by the same function as the
  * /cv page.
  */
-const sectionMarkup = (key) => wrapList(toSemantic(cvData[key] ?? '', { command: commandButton }));
+const sectionMarkup = (key, hiddenItems = []) =>
+  wrapList(withoutItems(toSemantic(cvData[key] ?? '', { command: commandButton }), hiddenItems));
+
+/** Projects the Mars panel shows above the list, so the list leaves them out. */
+const FEATURED_NAMES = [EARTH_PROJECT, ...FEATURED_PROJECTS.map((project) => project.match)];
 
 const STOP_IDS = STOPS.map((stop) => stop.id);
 const LABEL_RING_MIN = 9;
 const LABEL_RING_MAX = 140;
-/** Rough size of a label's text, for keeping labels from piling up on small screens. */
-const LABEL_TEXT_GAP = 12;
-const LABEL_CHAR_WIDTH = 8.4;
-const LABEL_HALF_HEIGHT = 11;
-
+/** Names keep this far from the screen's edges and the bars above and below. */
+const LABEL_EDGE = 10;
 const ringSize = (radius) => Math.min(LABEL_RING_MAX, Math.max(LABEL_RING_MIN, radius));
 
-/**
- * Which labels keep their text this frame: the largest bodies first, and any
- * label whose text would overlap one already placed shows only its ring
- * (the name comes back on hover).
- */
-const crowdedLabels = (labels) => {
-  const placed = [];
-  const crowded = new Set();
-  const order = labels.filter((label) => label.visible).sort((a, b) => b.radius - a.radius);
-  for (const label of order) {
-    const left = label.x + ringSize(label.radius) + LABEL_TEXT_GAP;
-    const box = {
-      left,
-      right: left + findStop(label.id).name.length * LABEL_CHAR_WIDTH,
-      top: label.y - LABEL_HALF_HEIGHT,
-      bottom: label.y + LABEL_HALF_HEIGHT,
-    };
-    const overlaps = placed.some(
-      (other) => box.left < other.right && box.right > other.left && box.top < other.bottom && box.bottom > other.top
-    );
-    if (overlaps) crowded.add(label.id);
-    else placed.push(box);
-  }
-  return crowded;
-};
+/** The order in which names pick their place: the crowded middle first, then outwards. */
+const LABEL_ORDER = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
 
 const pad = (value) => String(value).padStart(2, '0');
 
@@ -77,12 +58,15 @@ const pad = (value) => String(value).padStart(2, '0');
  *   onExit: () => void,
  *   onDock: (command: string | null) => void,
  *   registerLabels: (listener: ((labels: { id: string, x: number, y: number, radius: number, visible: boolean }[]) => void) | null) => void,
- * }} props
+ *   isFlat?: boolean,
+ * }} props `isFlat`: there is no 3D scene behind the map; a drawn disc stands in for the planet.
  */
-const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels }) => {
+const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels, isFlat = false }) => {
   const labelRefs = useRef(new Map());
   const stripRefs = useRef(new Map());
   const headingRef = useRef(null);
+  const barRef = useRef(null);
+  const navRef = useRef(null);
   const previousStopRef = useRef(null);
 
   const stop = stopId ? findStop(stopId) : null;
@@ -91,7 +75,12 @@ const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels })
     ? `${stop.name}: ${stop.sections.map((section) => section.title).join(', ')}.`
     : 'Solar system map. Nine stops, one per part of the CV. Left and right arrow keys move between them, Escape goes back.';
   const markup = useMemo(
-    () => (stop ? Object.fromEntries(stop.sections.map(({ key }) => [key, sectionMarkup(key)])) : {}),
+    () =>
+      stop
+        ? Object.fromEntries(
+            stop.sections.map(({ key }) => [key, sectionMarkup(key, stop.hasFeaturedProjects ? FEATURED_NAMES : [])])
+          )
+        : {},
     [stop]
   );
 
@@ -103,18 +92,58 @@ const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels })
   // Labels follow the planets every frame. The scene writes their positions
   // straight to the DOM, so React does not re-render sixty times a second.
   useEffect(() => {
+    // Text sizes and free space only change with the window or the font, so
+    // the per-frame work never reads layout.
+    const sizes = new Map();
+    let bounds = { left: 0, right: 0, top: 0, bottom: 0 };
+    let slots = new Map();
+    let places = new Map();
+    const measure = () => {
+      for (const [id, node] of labelRefs.current) {
+        const text = node.querySelector('.map-label-text strong');
+        sizes.set(id, { width: text.offsetWidth, height: text.offsetHeight });
+      }
+      bounds = {
+        left: LABEL_EDGE,
+        right: window.innerWidth - LABEL_EDGE,
+        top: barRef.current.getBoundingClientRect().bottom + LABEL_EDGE,
+        bottom: navRef.current.getBoundingClientRect().top - LABEL_EDGE,
+      };
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    document.fonts?.addEventListener?.('loadingdone', measure);
+
     registerLabels((labels) => {
-      const crowded = crowdedLabels(labels);
+      const visible = labels.filter((label) => label.visible);
+      if (visible.length > 0) {
+        const shown = visible
+          .map((label) => ({ ...label, radius: ringSize(label.radius), ...sizes.get(label.id) }))
+          .sort((a, b) => LABEL_ORDER.indexOf(a.id) - LABEL_ORDER.indexOf(b.id));
+        places = layoutLabels(shown, bounds, slots);
+        slots = new Map([...places].map(([id, { slot }]) => [id, slot]));
+      }
       for (const label of labels) {
         const node = labelRefs.current.get(label.id);
         if (!node) continue;
+        // Names glide to a new place, but never from a stale one as they appear.
+        node.dataset.settled = label.visible ? node.dataset.visible : 'false';
+        node.dataset.visible = label.visible ? 'true' : 'false';
+        if (!label.visible) continue;
+        const place = places.get(label.id);
         node.style.transform = `translate3d(${label.x.toFixed(1)}px, ${label.y.toFixed(1)}px, 0)`;
         node.style.setProperty('--ring', `${ringSize(label.radius).toFixed(1)}px`);
-        node.dataset.visible = label.visible ? 'true' : 'false';
-        node.dataset.crowded = crowded.has(label.id) ? 'true' : 'false';
+        node.dataset.crowded = place ? 'false' : 'true';
+        if (!place) continue;
+        node.style.setProperty('--dx', `${place.dx.toFixed(1)}px`);
+        node.style.setProperty('--dy', `${place.dy.toFixed(1)}px`);
       }
     });
-    return () => registerLabels(null);
+    return () => {
+      window.removeEventListener('resize', measure);
+      document.fonts?.removeEventListener?.('loadingdone', measure);
+      registerLabels(null);
+    };
   }, [registerLabels]);
 
   useEffect(() => {
@@ -160,7 +189,10 @@ const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels })
   const next = stop ? neighbourStop(stop.id, 1) : null;
 
   return (
-    <div className="map" data-stop={stopId ?? undefined}>
+    <div className="map" data-stop={stopId ?? undefined} data-flat={isFlat ? 'true' : undefined}>
+      {isFlat && stop && (
+        <div className="map-disc" data-body={stop.id} style={{ '--tint': stop.color }} aria-hidden="true" />
+      )}
       <p className="sr-only" aria-live="polite">
         {announcement}
       </p>
@@ -190,19 +222,19 @@ const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels })
         ))}
       </div>
 
-      <header className="map-bar">
+      <header ref={barRef} className="map-bar">
         <button type="button" className="map-btn map-btn--ghost" onClick={onExit}>
           <span aria-hidden="true">←</span> Back to orbit
         </button>
         <p className="map-title">
-          The solar system <span>not to scale</span>
+          The solar system <span>{isFlat ? 'still version' : 'not to scale'}</span>
         </p>
         <button type="button" className="map-btn map-btn--primary" onClick={() => onDock(null)}>
           Enter terminal
         </button>
       </header>
 
-      <nav className="map-strip" aria-label="Stops in the solar system">
+      <nav ref={navRef} className="map-strip" aria-label="Stops in the solar system">
         <ol>
           {STOPS.map((entry, position) => (
             <li key={entry.id}>
@@ -221,7 +253,8 @@ const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels })
                   {pad(position + 1)}
                 </span>
                 <span className="map-stop-name">{entry.name}</span>
-                <span className="map-stop-section">{entry.sections.map((section) => section.title).join(' · ')}</span>
+                {/* The first section only: the full list made the strip wider than most screens. */}
+                <span className="map-stop-section">{entry.stripLabel ?? entry.sections[0].title}</span>
               </button>
             </li>
           ))}
@@ -243,10 +276,13 @@ const SolarMap = ({ stopId, onSelect, onClose, onExit, onDock, registerLabels })
             </button>
           </header>
 
-          <div className="map-panel-body" onClick={handleBodyClick}>
+          {/* Keyed by stop, so a new panel starts at the top instead of keeping the last one's scroll. */}
+          <div key={stop.id} className="map-panel-body" onClick={handleBodyClick}>
+            {stop.hasFeaturedProjects && <FeaturedProjects onSelect={onSelect} />}
             {stop.sections.map((section) => (
               <article key={section.key} className="map-section">
                 {stop.sections.length > 1 && <h3>{section.title}</h3>}
+                {stop.hasFeaturedProjects && <h3>More projects</h3>}
                 <div className="map-section-body" dangerouslySetInnerHTML={{ __html: markup[section.key] }} />
               </article>
             ))}

@@ -1,6 +1,6 @@
 /**
  * The Sun, the planets (except the Earth, which belongs to the home rig),
- * Saturn's rings and the orbit lines.
+ * Jupiter's large moons, the asteroid belt and the orbit lines.
  *
  * Built in the ecliptic frame (scene/layout.js): the group sits at the Sun
  * with local +Y along the ecliptic normal, so an orbit is a circle in the
@@ -13,153 +13,75 @@
 import {
   AdditiveBlending,
   BufferGeometry,
-  CanvasTexture,
   Color,
-  DoubleSide,
   Float32BufferAttribute,
   Group,
-  LineBasicMaterial,
   LineLoop,
   Mesh,
+  Points,
+  PointsMaterial,
   Quaternion,
-  RingGeometry,
   ShaderMaterial,
   SphereGeometry,
-  SRGBColorSpace,
-  Sprite,
-  SpriteMaterial,
   Vector3,
 } from 'three';
 
-import { MAP_YEAR_SECONDS, STOPS } from '../stops';
-import { BODY, createBodyMaterial } from './bodyMaterial';
+import { MAP_YEAR_SECONDS, STOPS, findStop } from '../stops';
+import { buildAtmosphere } from './atmosphere';
+import { BODY, createBodyMaterial, setBodyMap } from './bodyMaterial';
 import { ECLIPTIC_QUATERNION, SUN_POSITION } from './layout';
-import { NOISE_GLSL } from './util';
+import { buildRings, createRingTexture } from './rings';
+import { buildSun } from './sun';
+import { seededRandom } from './util';
 
 const ORBIT_SEGMENTS = 256;
 const ORBIT_COLOR = 0x89aee0;
-const ORBIT_OPACITY = 0.26;
-const ORBIT_SELECTED_OPACITY = 0.75;
+const ORBIT_OPACITY = 0.5;
+const ORBIT_SELECTED_OPACITY = 0.95;
 
 /** Radians per second a body with a 24-hour day turns while the map is open. */
-const SPIN_PER_EARTH_DAY = 0.25;
+const SPIN_PER_EARTH_DAY = 0.06;
+const MIN_SPIN = 0.004;
+const MAX_SPIN = 0.14;
 
+/** Starlight on night sides, up close and in the overview, where discs are small and need it more. */
+const FILL_CLOSE = 0.05;
+const FILL_OVERVIEW = 0.2;
+
+const BELT_SEED = 1801;
+const BELT_COUNT = 1700;
+const BELT = Object.freeze({ from: 556, to: 634, thickness: 12 });
+/** One turn of the belt, in Earth years (about Ceres's period). */
+const BELT_PERIOD_YEARS = 4.6;
+
+/**
+ * The air of each planet that has some. The Earth's is built with the home
+ * rig; Jupiter and Saturn have no surface, so their limb is in the shader.
+ */
+const ATMOSPHERES = Object.freeze({
+  venus: { color: '#ffe2a6', dusk: '#ffb060', scale: 1.055, haze: 0.5, glow: 0.5, nightGlow: 0.07 },
+  mars: { color: '#e8a37a', dusk: '#9fb4d8', scale: 1.025, haze: 0.22, glow: 0.24, nightGlow: 0.05 },
+  uranus: { color: '#b6f2f4', dusk: '#8fd0db', scale: 1.045, haze: 0.32, glow: 0.4, nightGlow: 0.08 },
+  neptune: { color: '#6f9bff', dusk: '#7fb0ff', scale: 1.06, haze: 0.6, glow: 0.62, nightGlow: 0.1 },
+});
+
+/** Io, Europa, Ganymede and Callisto: real order, compressed distances (in Jupiter radii). */
+const JUPITER_MOONS = Object.freeze([
+  { radius: 3.4, orbit: 1.38, periodSeconds: 34, phase: 0.9, palette: ['#ead27a', '#c99a45', '#8d6a33'] },
+  { radius: 3, orbit: 1.56, periodSeconds: 55, phase: 3.9, palette: ['#e6ddcd', '#c2ad92', '#937459'] },
+  { radius: 4.6, orbit: 1.78, periodSeconds: 90, phase: 5.35, palette: ['#a99c8b', '#7d7063', '#544a42'] },
+  { radius: 4.2, orbit: 2.02, periodSeconds: 150, phase: 2.6, palette: ['#7f7469', '#5b524a', '#3b352f'] },
+]);
 
 /** Angle along the orbit at `systemTime`, anticlockwise from the Sun–Earth line at t = 0. */
 export const orbitAngle = (stop, systemTime) =>
   stop.periodYears > 0 ? (stop.phaseDeg * Math.PI) / 180 + (2 * Math.PI * systemTime) / (stop.periodYears * MAP_YEAR_SECONDS) : 0;
 
-const sunMaterial = (detail) =>
-  new ShaderMaterial({
-    defines: { FBM_OCTAVES: detail },
-    uniforms: { uTime: { value: 0 }, uFade: { value: 1 } },
-    vertexShader: /* glsl */ `
-      varying vec3 vLocal;
-      varying vec3 vNormalW;
-      varying vec3 vPositionW;
-      void main() {
-        vLocal = normalize(position);
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vPositionW = world.xyz;
-        vNormalW = normalize(mat3(modelMatrix) * normal);
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uTime;
-      uniform float uFade;
-      varying vec3 vLocal;
-      varying vec3 vNormalW;
-      varying vec3 vPositionW;
-      ${NOISE_GLSL}
-      void main() {
-        float granules = fbm(vLocal * 10.0 + vec3(0.0, uTime * 0.04, uTime * 0.03));
-        float spots = smoothstep(0.7, 0.8, fbm(vLocal * 3.2 + 4.0));
-        float mu = max(dot(normalize(vNormalW), normalize(cameraPosition - vPositionW)), 0.0);
-        float limb = pow(mu, 0.42);
-        vec3 colour = mix(vec3(1.0, 0.42, 0.1), vec3(1.0, 0.9, 0.62), smoothstep(0.3, 0.7, granules)) * limb * (1.0 - spots * 0.55);
-        gl_FragColor = vec4(colour * 1.9 * uFade, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-
-/** Soft additive glow around the Sun, painted on a small canvas. */
-const coronaTexture = () => {
-  const size = 256;
-  const canvas = document.createElement('canvas');
-  canvas.width = size;
-  canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  const gradient = ctx.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
-  gradient.addColorStop(0, 'rgba(255, 230, 170, 0.9)');
-  gradient.addColorStop(0.3, 'rgba(255, 190, 110, 0.4)');
-  gradient.addColorStop(0.6, 'rgba(255, 140, 60, 0.1)');
-  gradient.addColorStop(1, 'rgba(255, 120, 40, 0)');
-  ctx.fillStyle = gradient;
-  ctx.fillRect(0, 0, size, size);
-  const texture = new CanvasTexture(canvas);
-  texture.colorSpace = SRGBColorSpace;
-  return texture;
-};
-
-const ringMaterial = ({ inner, outer, planetRadius, sunPosition }) =>
-  new ShaderMaterial({
-    transparent: true,
-    depthWrite: false,
-    side: DoubleSide,
-    uniforms: {
-      uInner: { value: inner },
-      uOuter: { value: outer },
-      uPlanetRadius: { value: planetRadius },
-      uPlanetCenter: { value: new Vector3() },
-      uSunPosition: { value: sunPosition },
-      uFade: { value: 1 },
-    },
-    vertexShader: /* glsl */ `
-      varying vec3 vRing;
-      varying vec3 vPositionW;
-      void main() {
-        vRing = position;
-        vec4 world = modelMatrix * vec4(position, 1.0);
-        vPositionW = world.xyz;
-        gl_Position = projectionMatrix * viewMatrix * world;
-      }
-    `,
-    fragmentShader: /* glsl */ `
-      uniform float uInner;
-      uniform float uOuter;
-      uniform float uPlanetRadius;
-      uniform vec3 uPlanetCenter;
-      uniform vec3 uSunPosition;
-      uniform float uFade;
-      varying vec3 vRing;
-      varying vec3 vPositionW;
-      void main() {
-        float r = (length(vRing.xy) - uInner) / (uOuter - uInner);
-        float bands = 0.55 + 0.22 * sin(r * 92.0) + 0.14 * sin(r * 231.0 + 1.3) + 0.09 * sin(r * 41.0);
-        float cassini = smoothstep(0.55, 0.57, r) * (1.0 - smoothstep(0.61, 0.63, r));
-        float alpha = bands * (1.0 - cassini * 0.92);
-        alpha *= smoothstep(0.0, 0.04, r) * (1.0 - smoothstep(0.95, 1.0, r));
-        alpha *= mix(0.4, 1.0, smoothstep(0.08, 0.4, r));
-        vec3 colour = mix(vec3(0.6, 0.53, 0.43), vec3(0.96, 0.89, 0.74), smoothstep(0.2, 0.75, r));
-
-        // The planet's shadow across the rings.
-        vec3 toSun = normalize(uSunPosition - vPositionW);
-        vec3 oc = vPositionW - uPlanetCenter;
-        float b = dot(oc, toSun);
-        float h = b * b - (dot(oc, oc) - uPlanetRadius * uPlanetRadius);
-        float shadow = (h > 0.0 && -b - sqrt(h) > 0.0) ? 0.12 : 1.0;
-
-        gl_FragColor = vec4(colour * shadow * 0.85 * uFade, alpha * uFade);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-
-const orbitLine = (radius) => {
+/**
+ * An orbit drawn as a trail: brightest just behind the planet, fading around
+ * the circle. It stops short of the planet, so it never cuts across its disc.
+ */
+const buildOrbitLine = (radius) => {
   const points = [];
   for (let i = 0; i < ORBIT_SEGMENTS; i += 1) {
     const angle = (i / ORBIT_SEGMENTS) * Math.PI * 2;
@@ -167,20 +89,126 @@ const orbitLine = (radius) => {
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new Float32BufferAttribute(points, 3));
-  const material = new LineBasicMaterial({ color: ORBIT_COLOR, transparent: true, opacity: ORBIT_OPACITY, depthWrite: false });
+  const material = new ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    blending: AdditiveBlending,
+    uniforms: {
+      uColor: { value: new Color(ORBIT_COLOR) },
+      uOpacity: { value: 0 },
+      uHead: { value: 0 },
+      uClear: { value: 1 },
+      uPlanet: { value: new Vector3() },
+    },
+    vertexShader: /* glsl */ `
+      varying vec3 vLocal;
+      void main() {
+        vLocal = position;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uColor;
+      uniform float uOpacity;
+      uniform float uHead;
+      uniform float uClear;
+      uniform vec3 uPlanet;
+      varying vec3 vLocal;
+      void main() {
+        float behind = fract((uHead - atan(-vLocal.z, vLocal.x)) / 6.28318531);
+        float trail = 0.24 + 0.76 * pow(1.0 - behind, 2.6);
+        float clear = smoothstep(1.15, 2.6, distance(vLocal, uPlanet) / uClear);
+        gl_FragColor = vec4(uColor * trail * clear * uOpacity, 1.0);
+        #include <colorspace_fragment>
+      }
+    `,
+  });
   return new LineLoop(geometry, material);
 };
+
+/** Main-belt asteroids: seeded points in a thin torus between Mars and Jupiter. */
+const buildBelt = () => {
+  const random = seededRandom(BELT_SEED);
+  const positions = [];
+  const colors = [];
+  for (let i = 0; i < BELT_COUNT; i += 1) {
+    const angle = random() * Math.PI * 2;
+    // The mean of three draws gathers the belt towards its middle.
+    const spread = (random() + random() + random()) / 3;
+    const radius = BELT.from + (BELT.to - BELT.from) * spread;
+    positions.push(Math.cos(angle) * radius, (random() + random() - 1) * BELT.thickness, Math.sin(angle) * radius);
+    const shade = 0.12 + 0.6 * random() ** 2;
+    colors.push(shade, shade * 0.88, shade * 0.74);
+  }
+  const geometry = new BufferGeometry();
+  geometry.setAttribute('position', new Float32BufferAttribute(positions, 3));
+  geometry.setAttribute('color', new Float32BufferAttribute(colors, 3));
+  return new Points(
+    geometry,
+    new PointsMaterial({ size: 1.2, sizeAttenuation: false, vertexColors: true, transparent: true, depthWrite: false })
+  );
+};
+
+const spinRate = (dayHours) => Math.min(MAX_SPIN, Math.max(MIN_SPIN, (SPIN_PER_EARTH_DAY * 24) / Math.abs(dayHours)));
+
+/** One planet: `carrier` moves along the orbit, `tilt` holds the axial tilt, `mesh` spins. */
+const buildPlanet = (stop, { detail, sunPosition }) => {
+  const carrier = new Group();
+  const tilt = new Group();
+  tilt.rotation.z = (stop.tiltDeg * Math.PI) / 180;
+  carrier.add(tilt);
+
+  const ringTexture = stop.rings ? createRingTexture(stop.rings) : null;
+  const material = createBodyMaterial({
+    body: BODY[stop.id],
+    palette: stop.palette,
+    sunPosition,
+    detail,
+    rings: stop.rings ? { texture: ringTexture, ...stop.rings } : null,
+  });
+  const mesh = new Mesh(new SphereGeometry(stop.radius, 96, 64), material);
+  mesh.userData.stopId = stop.id;
+  tilt.add(mesh);
+
+  const rings = stop.rings ? buildRings({ radius: stop.radius, ...stop.rings, texture: ringTexture, sunPosition }) : null;
+  if (rings) tilt.add(rings);
+
+  const air = ATMOSPHERES[stop.id] ? buildAtmosphere({ radius: stop.radius, sunPosition, ...ATMOSPHERES[stop.id] }) : null;
+  if (air) carrier.add(...air.shells);
+
+  return { stop, carrier, tilt, mesh, material, rings, ringTexture, air, spin: spinRate(stop.dayHours) };
+};
+
+const buildMoons = (planet, { detail, sunPosition }) =>
+  JUPITER_MOONS.map((moon) => {
+    const material = createBodyMaterial({ body: BODY.moonlet, palette: moon.palette, sunPosition, detail: Math.min(detail, 3) });
+    const mesh = new Mesh(new SphereGeometry(moon.radius, 32, 20), material);
+    planet.tilt.add(mesh);
+    return { ...moon, mesh, material, distance: planet.stop.radius * moon.orbit };
+  });
 
 /**
  * @param {{ detail: number, getEarthPosition: (out: Vector3) => Vector3 }} options
  *   `getEarthPosition` reports where the home rig's Earth is (world).
  * @returns {{
  *   group: Group,
- *   update: (systemTime: number, fade: number, selectedId: string | null) => void,
+ *   update: (state: {
+ *     systemTime: number,
+ *     fade: number,
+ *     overview: number,
+ *     isPortrait: boolean,
+ *     selectedId: string | null,
+ *     cameraQuaternion: Quaternion,
+ *   }) => void,
+ *   scaleOf: (stop: object, overview: number, isPortrait: boolean) => number,
+ *   setMap: (id: string, texture: import('three').Texture) => void,
  *   positionOf: (id: string, out: Vector3) => Vector3,
  *   axisOf: (id: string, out: Vector3) => Vector3,
  *   hitTargets: Mesh[],
+ *   dispose: () => void,
  * }}
+ *   `overview` runs from 0 (at a planet, or home) to 1 (the whole system in
+ *   view); the small planets are drawn larger towards 1.
  */
 export const buildSolarSystem = ({ detail, getEarthPosition }) => {
   const group = new Group();
@@ -190,109 +218,101 @@ export const buildSolarSystem = ({ detail, getEarthPosition }) => {
   // Shared by reference with every body material: the light is where the Sun is.
   const sunPosition = SUN_POSITION.clone();
 
-  const sun = new Mesh(new SphereGeometry(STOPS[0].radius, 96, 64), sunMaterial(detail));
-  sun.userData.stopId = 'sun';
-  const corona = new Sprite(
-    new SpriteMaterial({ map: coronaTexture(), blending: AdditiveBlending, depthWrite: false, transparent: true })
-  );
-  corona.scale.setScalar(STOPS[0].radius * 4.4);
-  group.add(sun, corona);
+  const sun = buildSun({ radius: findStop('sun').radius, detail });
+  sun.surface.userData.stopId = 'sun';
+  const belt = buildBelt();
+  group.add(sun.group, belt);
 
-  const bodies = [];
+  const planets = new Map();
   const orbits = new Map();
-  const hitTargets = [sun];
-
   for (const stop of STOPS) {
     if (stop.orbitRadius === 0) continue;
-    const orbit = orbitLine(stop.orbitRadius);
-    orbits.set(stop.id, { line: orbit, highlight: new Color(stop.color) });
-    group.add(orbit);
+    const line = buildOrbitLine(stop.orbitRadius);
+    orbits.set(stop.id, { stop, line, highlight: new Color(stop.color) });
+    group.add(line);
     if (stop.kind === 'earth') continue;
-
-    // carrier: moves along the orbit; tilt: holds the axial tilt; mesh: spins.
-    const carrier = new Group();
-    const tilt = new Group();
-    tilt.rotation.z = (stop.tiltDeg * Math.PI) / 180;
-    const material = createBodyMaterial({ body: BODY[stop.id], palette: stop.palette, sunPosition, detail });
-    const mesh = new Mesh(new SphereGeometry(stop.radius, 64, 48), material);
-    mesh.userData.stopId = stop.id;
-    tilt.add(mesh);
-
-    let rings = null;
-    if (stop.rings) {
-      rings = new Mesh(
-        new RingGeometry(stop.radius * stop.rings.inner, stop.radius * stop.rings.outer, 160, 1),
-        ringMaterial({
-          inner: stop.radius * stop.rings.inner,
-          outer: stop.radius * stop.rings.outer,
-          planetRadius: stop.radius,
-          sunPosition,
-        })
-      );
-      rings.rotation.x = -Math.PI / 2;
-      tilt.add(rings);
-    }
-
-    carrier.add(tilt);
-    group.add(carrier);
-    hitTargets.push(mesh);
-    bodies.push({
-      stop,
-      carrier,
-      tilt,
-      mesh,
-      rings,
-      material,
-      spin: Math.min(0.6, Math.max(0.004, (SPIN_PER_EARTH_DAY * 24) / Math.abs(stop.dayHours))),
-    });
+    const planet = buildPlanet(stop, { detail, sunPosition });
+    planets.set(stop.id, planet);
+    group.add(planet.carrier);
   }
-
+  const moons = buildMoons(planets.get('jupiter'), { detail, sunPosition });
   const orbitColor = new Color(ORBIT_COLOR);
 
-  const update = (systemTime, fade, selectedId) => {
-    const visible = fade > 0.001;
-    group.visible = visible;
-    if (!visible) return;
+  const scaleOf = (stop, overview, isPortrait) => {
+    const full = stop.overviewScale[isPortrait ? 'portrait' : 'landscape'];
+    return 1 + (full - 1) * overview;
+  };
 
-    sun.material.uniforms.uTime.value = systemTime;
-    sun.material.uniforms.uFade.value = fade;
-    corona.material.opacity = fade;
+  const placeOnOrbit = (out, stop, systemTime) => {
+    const angle = orbitAngle(stop, systemTime);
+    return out.set(Math.cos(angle) * stop.orbitRadius, 0, -Math.sin(angle) * stop.orbitRadius);
+  };
 
-    for (const body of bodies) {
-      const angle = orbitAngle(body.stop, systemTime);
-      body.carrier.position.set(Math.cos(angle) * body.stop.orbitRadius, 0, -Math.sin(angle) * body.stop.orbitRadius);
-      body.mesh.rotation.y = systemTime * body.spin;
-      body.material.uniforms.uTime.value = systemTime;
-      body.material.uniforms.uFade.value = fade;
-      if (body.rings) {
-        body.rings.material.uniforms.uFade.value = fade;
-        body.mesh.getWorldPosition(body.rings.material.uniforms.uPlanetCenter.value);
+  const update = ({ systemTime, fade, overview, isPortrait, selectedId, cameraQuaternion }) => {
+    group.visible = fade > 0.001;
+    if (!group.visible) return;
+
+    sun.update(systemTime, fade, cameraQuaternion);
+    belt.rotation.y = (2 * Math.PI * systemTime) / (BELT_PERIOD_YEARS * MAP_YEAR_SECONDS);
+    belt.material.opacity = fade * (0.9 - 0.3 * overview);
+    const fill = FILL_CLOSE + (FILL_OVERVIEW - FILL_CLOSE) * overview;
+
+    for (const { stop, carrier, mesh, material, rings, air, spin } of planets.values()) {
+      const scale = scaleOf(stop, overview, isPortrait);
+      placeOnOrbit(carrier.position, stop, systemTime);
+      carrier.scale.setScalar(scale);
+      mesh.rotation.y = stop.spinPhase + systemTime * spin;
+      material.uniforms.uTime.value = systemTime;
+      material.uniforms.uFade.value = fade;
+      material.uniforms.uFill.value = fill;
+      material.uniforms.uRadius.value = stop.radius * scale;
+      air?.setFade(fade);
+      if (rings) {
+        rings.material.uniforms.uFade.value = fade;
+        rings.material.uniforms.uPlanetRadius.value = stop.radius * scale;
       }
     }
-
-    for (const [id, { line, highlight }] of orbits) {
-      const selected = id === selectedId;
-      line.material.opacity = (selected ? ORBIT_SELECTED_OPACITY : ORBIT_OPACITY) * fade;
-      line.material.color.copy(selected ? highlight : orbitColor);
+    for (const { mesh, material, distance, phase, periodSeconds } of moons) {
+      const angle = phase + (2 * Math.PI * systemTime) / periodSeconds;
+      mesh.position.set(Math.cos(angle) * distance, 0, -Math.sin(angle) * distance);
+      material.uniforms.uFade.value = fade;
+      material.uniforms.uFill.value = fill;
     }
+    for (const [id, { stop, line, highlight }] of orbits) {
+      const { uOpacity, uColor, uHead, uClear, uPlanet } = line.material.uniforms;
+      const isSelected = id === selectedId;
+      uOpacity.value = (isSelected ? ORBIT_SELECTED_OPACITY : ORBIT_OPACITY) * fade;
+      uColor.value.copy(isSelected ? highlight : orbitColor);
+      uHead.value = orbitAngle(stop, systemTime);
+      uClear.value = stop.radius * scaleOf(stop, overview, isPortrait) * (stop.rings?.outer ?? 1);
+      placeOnOrbit(uPlanet.value, stop, systemTime);
+    }
+  };
+
+  const setMap = (id, texture) => {
+    const planet = planets.get(id);
+    if (planet) setBodyMap(planet.material, texture);
   };
 
   /** Spin axis (world) of a planet, for framing its rings. */
   const axisQuaternion = new Quaternion();
   const axisOf = (id, out) => {
-    const body = bodies.find((entry) => entry.stop.id === id);
+    const planet = planets.get(id);
     out.set(0, 1, 0);
-    if (body) out.applyQuaternion(body.tilt.getWorldQuaternion(axisQuaternion));
-    return out;
+    return planet ? out.applyQuaternion(planet.tilt.getWorldQuaternion(axisQuaternion)) : out;
   };
 
   const positionOf = (id, out) => {
-    if (id === 'sun') return out.copy(SUN_POSITION);
     if (id === 'earth') return getEarthPosition(out);
-    const body = bodies.find((entry) => entry.stop.id === id);
-    if (!body) return out.copy(SUN_POSITION);
-    return body.mesh.getWorldPosition(out);
+    const planet = planets.get(id);
+    return planet ? planet.mesh.getWorldPosition(out) : out.copy(SUN_POSITION);
   };
 
-  return { group, update, positionOf, axisOf, hitTargets };
+  // The ring profile is only bound as a shader uniform, so nothing else frees it.
+  const dispose = () => {
+    for (const { ringTexture } of planets.values()) ringTexture?.dispose();
+  };
+
+  const hitTargets = [sun.surface, ...[...planets.values()].map((planet) => planet.mesh)];
+  return { group, update, scaleOf, setMap, positionOf, axisOf, hitTargets, dispose };
 };
