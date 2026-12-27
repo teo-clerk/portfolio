@@ -96,31 +96,22 @@ export const interpolatePose = (out, from, to, k, arc = 0) => {
   return out;
 };
 
-const right = new Vector3();
-const upVector = new Vector3();
-const offset = new Vector3();
-const lookTarget = new Vector3();
-
 /**
  * Puts the camera in `pose`, and fits the near and far planes to the scale of
  * the shot (centimetres from the monitor at home, thousands of units in the
  * map).
  */
 export const applyPose = (camera, pose) => {
-  const halfHeight = Math.tan(MathUtils.degToRad(camera.fov / 2)) * pose.distance;
   camera.up.copy(pose.up);
   camera.position.copy(pose.target).addScaledVector(pose.direction, pose.distance);
 
-  // Slide camera and target together so the target lands at `shift` on screen.
-  right.crossVectors(pose.up, pose.direction).normalize();
-  upVector.crossVectors(pose.direction, right).normalize();
-  offset
-    .copy(right)
-    .multiplyScalar(-pose.shift.x * halfHeight * camera.aspect)
-    .addScaledVector(upVector, -pose.shift.y * halfHeight);
-  camera.position.add(offset);
-  lookTarget.copy(pose.target).add(offset);
-  camera.lookAt(lookTarget);
+  camera.lookAt(pose.target);
+
+  // Shift the lens, not the camera, so the target lands at `shift` on screen:
+  // off to one side, planets stay round and orbits keep their symmetry.
+  // setViewOffset() also sets the aspect from the size it is given: pass the real one.
+  const width = 2 * camera.aspect;
+  camera.setViewOffset(width, 2, -pose.shift.x * camera.aspect, pose.shift.y, width, 2);
 
   camera.near = MathUtils.clamp(pose.distance * 0.006, 0.05, 4);
   camera.far = MathUtils.clamp(pose.distance * 6 + 1800, 1000, 16000);

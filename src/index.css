@@ -1,8 +1,8 @@
 :root {
-    --bg-color: #0a0a0a;
+    --bg-color: #04060c;
     --terminal-bg: rgba(20, 20, 20, 0.5);
     --text-color: #FFFFFF;
-    --accent-color: #8A2BE2;
+    --accent-color: #A566FF;
     --glass-border: rgba(255, 255, 255, 0.2);
     --font-stack: 'Fira Code', ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace;
 }
@@ -19,7 +19,7 @@
 }
 
 [data-theme="purple"] {
-    --accent-color: #8A2BE2;
+    --accent-color: #A566FF;
     --terminal-bg: rgba(20, 20, 20, 0.5);
 }
 
@@ -49,24 +49,6 @@
     *, *::before, *::after {
         animation: none !important;
         transition-duration: 0.01ms !important;
-    }
-    /* The animated SVG displacement filter is motion too, and it is the most
-       expensive thing on the page. Drop it entirely. */
-    .terminal-glass {
-        filter: none !important;
-    }
-}
-
-/* ── Mobile performance ──
-   SVG filters are CPU-rasterized in most browsers. Stacking an animated
-   feTurbulence/feDisplacementMap on top of a backdrop-filter over the whole
-   panel is the single largest main-thread cost on mobile, so the filter is
-   dropped outright and the blur is softened. */
-@media (pointer: coarse), (max-width: 768px) {
-    .terminal-glass {
-        backdrop-filter: blur(8px);
-        -webkit-backdrop-filter: blur(8px);
-        filter: none !important;
     }
 }
 
@@ -107,29 +89,8 @@
     to { transform: translate3d(0, -3%, 0) scale(1.06); }
 }
 
-/* The terminal's hero photo. Gated on an attribute App.jsx sets, so a first
-   visit (which opens on the orbit landing, with its own poster) does not
-   download a 200 kB image it cannot see. Until then the body shows the
-   blurred placeholder from the inline critical CSS in index.html.
-   The image-set() rule comes second so that browsers which understand it
-   prefer it; the others keep the plain WebP. */
-html[data-hero] body {
-    background-image: url('/bg-hero.webp');
-    /* AVIF (203KB) → WebP (384KB) → JPG (406KB) */
-    background-image:
-        image-set(
-            url('/bg-hero.avif') type('image/avif'),
-            url('/bg-hero.webp') type('image/webp'),
-            url('/bg-hero.jpg')  type('image/jpeg')
-        );
-}
-
 body {
     background-color: var(--bg-color);
-    background-size: cover;
-    background-position: center;
-    /* NOTE: background-attachment:fixed removed — it forces full-page
-       re-compositing on every frame, killing GPU performance and FCP */
     height: 100vh;
     height: 100dvh;
     width: 100vw;
@@ -149,16 +110,6 @@ body {
     display: flex;
     justify-content: center;
     align-items: center;
-}
-
-/* Dark overlay — avoids the expensive inherit+filter pattern
-   which was causing a SECOND full-res image decode */
-body::before {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: rgba(0, 0, 0, 0.45);
-    z-index: -1;
 }
 
 .scanlines {
@@ -181,13 +132,12 @@ body::before {
 }
 
 .terminal-wrapper {
-    width: 70vw;
+    /* Fills its place on the deck; expanded, spaceDeck.css sets the size. */
+    width: 100%;
     max-width: 2500px;
-    height: 90vh;
-    height: 90dvh;
+    height: 100%;
     position: relative;
     z-index: 10;
-    transform-style: preserve-3d;
     transition: transform 0.1s ease-out;
     will-change: transform;
 }
@@ -196,8 +146,6 @@ body::before {
 @media (pointer: coarse) {
     .terminal-wrapper {
         transform: none !important;
-        width: 98vw !important;
-        height: 92dvh !important;
         border-radius: 12px;
     }
 }
@@ -226,17 +174,16 @@ body::before {
     right: 0;
     bottom: 0;
     background: var(--terminal-bg);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    /* Light enough to see the orbits pass behind the panel. The scene behind
+       moves, so a large blur would be recomputed on every frame. */
+    backdrop-filter: blur(5px);
+    -webkit-backdrop-filter: blur(5px);
     border: 1px solid var(--glass-border);
     border-radius: 20px;
     box-shadow: 
         0 20px 50px rgba(0,0,0,0.5),
         inset 0 0 0 1px rgba(255,255,255,0.1);
     z-index: -1;
-    
-    /* Liquid Distortion */
-    filter: url(#liquid-distortion);
 }
 
 .terminal-content {
@@ -246,8 +193,9 @@ body::before {
     flex-direction: column;
     position: relative;
     z-index: 1;
+    /* No depth of its own: a tilted layer in front of the glass draws its
+       buttons a few pixels away from where they can be clicked. */
     padding: 2px;
-    transform: translateZ(20px); 
 }
 
 .terminal-header {
@@ -467,19 +415,9 @@ a:hover {
     color: #ddd;
 }
 
-.svg-filters {
-    position: absolute;
-    width: 0;
-    height: 0;
-    pointer-events: none;
-}
-
 /* Mobile Responsive Styles */
 @media (max-width: 768px) {
     .terminal-wrapper {
-        width: 95%;
-        height: 85vh;
-        height: 85dvh; /* Reduced from 92dvh/100dvh to show background */
         max-width: none;
         border-radius: 15px; /* Restored border radius */
         overflow: hidden; /* Clip children to rounded corners */
@@ -915,8 +853,7 @@ a:hover {
         font-family: var(--font-stack);
         font-size: 0.8rem;
         cursor: pointer;
-        /* Comfortably above the 24px WCAG 2.2 target-size minimum */
-        min-height: 34px;
+        min-height: 44px;
         touch-action: manipulation;
     }
 

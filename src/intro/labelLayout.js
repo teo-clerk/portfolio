@@ -36,19 +36,22 @@ const slotOffset = (label, slot) => {
   return { dx: sx * (reach + label.width / 2), dy: sy * (reach + label.height / 2) };
 };
 
-const SLOT_COUNT = SIDES.length * REACH.length;
+const SLOTS = Object.freeze(Array.from({ length: SIDES.length * REACH.length }, (_, index) => index));
 
 /**
  * @param {readonly { id: string, x: number, y: number, radius: number, width: number, height: number }[]} labels
  *   Planet centres and ring radii on screen, and the size of each name, in pixels.
  *   Earlier entries choose first.
  * @param {{ left: number, right: number, top: number, bottom: number }} bounds Names stay inside.
+ * @param {{ maxReach?: number }} [options] The furthest a name may move out, in
+ *   pixels. In a small space a far name reads as its neighbour's.
  * @param {ReadonlyMap<string, number>} [previous] The slots of the last call: a
  *   name keeps its place while that place is free, so names do not flicker.
  * @returns {Map<string, { slot: number, dx: number, dy: number }>} A planet
  *   missing from the map has no free place; hide its name.
  */
-export const layoutLabels = (labels, bounds, previous = new Map()) => {
+export const layoutLabels = (labels, bounds, previous = new Map(), { maxReach = Infinity } = {}) => {
+  const slots = SLOTS.filter((slot) => REACH[Math.floor(slot / SIDES.length)] <= maxReach);
   const placed = [];
   const result = new Map();
 
@@ -73,7 +76,6 @@ export const layoutLabels = (labels, bounds, previous = new Map()) => {
 
   for (const label of labels) {
     const kept = previous.get(label.id);
-    const slots = Array.from({ length: SLOT_COUNT }, (_, index) => index);
     const order = kept === undefined ? slots : [kept, ...slots.filter((slot) => slot !== kept)];
     const slot = order.find((candidate) => isFree(boxFor(label, candidate)));
     if (slot === undefined) continue;

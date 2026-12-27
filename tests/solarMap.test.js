@@ -4,7 +4,7 @@ import { resolveDeepLink } from '../src/commands/deepLink.js';
 import { existsSync } from 'node:fs';
 
 import { cvData } from '../src/data/cvData.js';
-import { AI_NOTE, EARTH_PROJECT, FEATURED_PROJECTS } from '../src/data/featuredProjects.js';
+import { AI_NOTE, FEATURED_PROJECTS } from '../src/data/featuredProjects.js';
 import {
   ASSESS_MAX_MS,
   ASSESS_WINDOW_MS,
@@ -18,8 +18,8 @@ import {
   nextQuality,
 } from '../src/intro/scenePolicy.js';
 import { layoutLabels } from '../src/intro/labelLayout.js';
-import { EARTH_ORBIT_RADIUS, STOPS, findStop, neighbourStop, stopCommand, stopExtent } from '../src/intro/stops.js';
-import { toSemantic, withoutItems, wrapList } from '../src/utils/sectionHtml.js';
+import { EARTH_ORBIT_RADIUS, STOPS, findStop, neighbourStop, stopCommand, stopExtent, stopForCommand } from '../src/intro/stops.js';
+import { toSemantic, wrapList } from '../src/utils/sectionHtml.js';
 
 describe('getIntroMode', () => {
   it('runs the live scene on desktops and capable phones', () => {
@@ -226,7 +226,7 @@ describe('solar-system stops', () => {
     ]);
   });
 
-  // A stop's sections are what its panel shows and what "Open in terminal" runs.
+  // A stop's sections are the commands it runs in the terminal.
   it.each(STOPS.map((stop) => [stop.id, stop]))('%s holds real, link-safe CV sections', (_id, stop) => {
     expect(stop.sections.length).toBeGreaterThan(0);
     for (const { key, title } of stop.sections) {
@@ -238,9 +238,16 @@ describe('solar-system stops', () => {
     expect(resolveDeepLink(stopCommand(stop))).toBe(stopCommand(stop));
   });
 
+  it('finds the planet of every CV command, and none for the others', () => {
+    for (const stop of STOPS) {
+      for (const { key } of stop.sections) expect(stopForCommand(key), key).toBe(stop);
+    }
+    for (const name of ['help', 'theme', 'constructor', '']) expect(stopForCommand(name), name).toBe(undefined);
+  });
+
   it('covers every section on the static /cv page, plus contact', () => {
     const covered = new Set(STOPS.flatMap((stop) => stop.sections.map((section) => section.key)));
-    for (const key of ['about', 'education', 'experience', 'projects', 'floodfusion', 'skills', 'publications', 'certifications', 'awards', 'languages', 'interests', 'contact']) {
+    for (const key of ['about', 'education', 'experience', 'projects', 'floodfusion', 'terra-incerta', 'skills', 'publications', 'certifications', 'awards', 'languages', 'interests', 'contact']) {
       expect(covered.has(key), key).toBe(true);
     }
   });
@@ -328,12 +335,13 @@ describe('sectionHtml', () => {
   });
 });
 
-describe('the Mars project cards', () => {
-  const names = [EARTH_PROJECT, ...FEATURED_PROJECTS.map((project) => project.match)];
-
-  it('opens with LaCasitaOS, MDlearn and SciNet, on Mars only', () => {
-    expect(FEATURED_PROJECTS.map((project) => project.id)).toEqual(['lacasitaos', 'mdlearn', 'scinet']);
-    expect(STOPS.filter((stop) => stop.hasFeaturedProjects).map((stop) => stop.id)).toEqual(['mars']);
+describe('the project pictures', () => {
+  it('shows the Earth observation work on Earth and three projects on Mars', () => {
+    const idsAt = (stopId) => FEATURED_PROJECTS.filter(({ stop }) => stop === stopId).map(({ id }) => id);
+    expect(idsAt('earth')).toEqual(['floodfusion', 'terra-incerta']);
+    expect(idsAt('mars')).toEqual(['lacasitaos', 'mdlearn', 'scinet']);
+    const withPictures = STOPS.filter((stop) => stop.hasFeaturedProjects).map((stop) => stop.id);
+    expect(new Set(FEATURED_PROJECTS.map(({ stop }) => stop))).toEqual(new Set(withPictures));
   });
 
   it.each(FEATURED_PROJECTS.map((project) => [project.id, project]))('%s has a screenshot, alt text, one sentence and a link', (id, project) => {
@@ -343,13 +351,8 @@ describe('the Mars project cards', () => {
     expect(project.url).toMatch(/^https:\/\//);
   });
 
-  it('does not repeat a featured project in the list below, and keeps the others', () => {
-    const all = toSemantic(cvData.projects);
-    const rest = withoutItems(all, names);
-    // Each name must match exactly one entry, or a rename in cvData would silently bring it back.
-    expect(all.match(/<li>/g).length - rest.match(/<li>/g).length).toBe(names.length);
-    for (const name of names) expect(rest).not.toContain(`<strong>${name}`);
-    for (const name of ['DIY Xenon Plasma Toroid', 'PiLearn', 'ArTeo', 'H-Altura Club']) expect(rest).toContain(name);
+  it('has every pictured project in the terminal output next to it', () => {
+    for (const { name } of FEATURED_PROJECTS) expect(cvData.projects, name).toContain(name);
   });
 
   it('says plainly who writes the code', () => {

@@ -1,0 +1,130 @@
+import { useEffect, useRef } from 'react';
+
+import { useLatestRef } from '../hooks/useLatestRef';
+import { layoutLabels } from './labelLayout';
+import { STOPS } from './stops';
+
+const LABEL_RING_MIN = 9;
+const LABEL_RING_MAX = 140;
+/** Names keep this far from the edges of the free part of the screen. */
+const LABEL_EDGE = 6;
+/** In a free area narrower than this (phones), a name stays right next to its planet or is not shown. */
+const SMALL_AREA_PX = 560;
+const SMALL_AREA_REACH_PX = 0;
+const ringSize = (radius) => Math.min(LABEL_RING_MAX, Math.max(LABEL_RING_MIN, radius));
+
+/** The order in which names pick their place: the crowded middle first, then outwards. */
+const LABEL_ORDER = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'saturn', 'uranus', 'neptune'];
+
+/**
+ * A name on every planet, saying which part of the CV it holds. With the live
+ * scene the names follow the planets; over the still image they sit on the
+ * planets in the picture, so clicking a planet works without WebGL too.
+ *
+ * Pointer shortcuts only: the planet strip is the keyboard and screen-reader path.
+ *
+ * @param {{
+ *   areaRef: { current: HTMLElement | null },
+ *   stopId: string | null,
+ *   onSelect: (id: string) => void,
+ *   registerLabels: (listener: Function | null) => void,
+ *   isLive: boolean,
+ *   getStillPoints: () => { id: string, x: number, y: number, radius: number }[],
+ * }} props `areaRef` is the free part of the screen; names stay inside it.
+ *   `getStillPoints` says where the planets are in the still image, in pixels.
+ */
+const PlanetLabels = ({ areaRef, stopId, onSelect, registerLabels, isLive, getStillPoints }) => {
+  const labelRefs = useRef(new Map());
+  const getStillPointsRef = useLatestRef(getStillPoints);
+
+  // Positions are written straight to the DOM, so React does not re-render
+  // sixty times a second. Text sizes and free space only change with the
+  // layout or the font, so the per-frame work never reads layout.
+  useEffect(() => {
+    const sizes = new Map();
+    let bounds = { left: 0, right: 0, top: 0, bottom: 0 };
+    let slots = new Map();
+    let options = {};
+
+    const place = (labels) => {
+      const shown = labels
+        .filter((label) => label.visible)
+        .map((label) => ({ ...label, radius: ringSize(label.radius), ...sizes.get(label.id) }))
+        .sort((a, b) => LABEL_ORDER.indexOf(a.id) - LABEL_ORDER.indexOf(b.id));
+      const places = layoutLabels(shown, bounds, slots, options);
+      if (shown.length > 0) slots = new Map([...places].map(([id, { slot }]) => [id, slot]));
+
+      for (const label of labels) {
+        const node = labelRefs.current.get(label.id);
+        if (!node) continue;
+        // Names glide to a new place, but never from a stale one as they appear.
+        node.dataset.settled = label.visible ? node.dataset.visible : 'false';
+        node.dataset.visible = label.visible ? 'true' : 'false';
+        if (!label.visible) continue;
+        const spot = places.get(label.id);
+        node.style.transform = `translate3d(${label.x.toFixed(1)}px, ${label.y.toFixed(1)}px, 0)`;
+        node.style.setProperty('--ring', `${ringSize(label.radius).toFixed(1)}px`);
+        node.dataset.crowded = spot ? 'false' : 'true';
+        if (!spot) continue;
+        node.style.setProperty('--dx', `${spot.dx.toFixed(1)}px`);
+        node.style.setProperty('--dy', `${spot.dy.toFixed(1)}px`);
+      }
+    };
+
+    const measure = () => {
+      for (const [id, node] of labelRefs.current) {
+        const text = node.querySelector('.planet-label-text');
+        sizes.set(id, { width: text.offsetWidth, height: text.offsetHeight });
+      }
+      const area = areaRef.current.getBoundingClientRect();
+      options = area.width < SMALL_AREA_PX ? { maxReach: SMALL_AREA_REACH_PX } : {};
+      bounds = {
+        left: area.left + LABEL_EDGE,
+        right: area.right - LABEL_EDGE,
+        top: area.top + LABEL_EDGE,
+        bottom: area.bottom - LABEL_EDGE,
+      };
+      if (!isLive) place(getStillPointsRef.current().map((point) => ({ ...point, visible: true })));
+    };
+
+    const observer = new ResizeObserver(measure);
+    observer.observe(areaRef.current);
+    document.fonts?.addEventListener?.('loadingdone', measure);
+    measure();
+    if (isLive) registerLabels(place);
+    return () => {
+      observer.disconnect();
+      document.fonts?.removeEventListener?.('loadingdone', measure);
+      if (isLive) registerLabels(null);
+    };
+  }, [areaRef, registerLabels, isLive, getStillPointsRef]);
+
+  return (
+    <div className="planet-labels" aria-hidden="true">
+      {STOPS.map((stop) => (
+        <button
+          key={stop.id}
+          ref={(node) => {
+            if (node) labelRefs.current.set(stop.id, node);
+            else labelRefs.current.delete(stop.id);
+          }}
+          type="button"
+          tabIndex={-1}
+          className="planet-label"
+          data-visible="false"
+          data-selected={stop.id === stopId ? 'true' : undefined}
+          style={{ '--tint': stop.color }}
+          onClick={() => onSelect(stop.id)}
+        >
+          <span className="planet-label-ring" />
+          <span className="planet-label-text">
+            <strong>{stop.stripLabel ?? stop.sections[0].title}</strong>
+            <span>{stop.name}</span>
+          </span>
+        </button>
+      ))}
+    </div>
+  );
+};
+
+export default PlanetLabels;

@@ -1,21 +1,15 @@
 /**
- * Pure decisions for the orbit landing ("front door"). No DOM access, so they
- * are unit-tested under Node.
+ * Pure decisions and geometry for the first screen. No DOM access, so they are
+ * unit-tested under Node.
  */
-
-/**
- * sessionStorage flag: this tab has already flown into the terminal. The key
- * keeps the name the old boot animation used, so a session that was open
- * across the deploy is not shown the landing again.
- */
-export const DOCKED_SESSION_KEY = 'booted';
 
 /**
  * Viewports narrower than this (width / height) get the portrait composition:
- * workstation on top, text underneath. intro.css and the poster's <source>
- * media queries use the same 23/20 ratio; keep the three in step.
+ * the solar system on top, the terminal underneath. spaceDeck.css, planets.css
+ * and index.html use the same 23/20 ratio in media queries; keep them in step.
  */
 export const PORTRAIT_MAX_ASPECT = 23 / 20;
+export const PORTRAIT_MEDIA = '(max-aspect-ratio: 23/20)';
 
 /** Length of the live scene's fly-in, and of the poster's zoom that stands in for it. */
 export const SCENE_DOCK_MS = 1700;
@@ -23,29 +17,31 @@ export const POSTER_DOCK_MS = 750;
 /** The fly-in from the solar-system map is longer: it starts thousands of units out. */
 export const MAP_DOCK_MS = 2800;
 
+/** @returns {string | null} The raw, still untrusted, `?cmd=` value of a URL's query string. */
+export const readDeepLink = (search) => new URLSearchParams(search ?? '').get('cmd');
+
 /**
- * Should the landing be shown, or should the visitor go straight to the
- * terminal?
+ * Where points of an image end up on screen when it is drawn with `object-fit:
+ * cover`: the planets in the still image, for their names and click targets.
  *
- * - A `?cmd=` deep link asks for a specific command: the landing would only be
- *   in the way.
- * - A session that already docked stays in the terminal across reloads; typing
- *   `exit` there clears the flag and returns to orbit.
- *
- * Campaign parameters (`utm_source`, `ref`) deliberately do NOT skip it: a
- * recruiter arriving from the CV is exactly who the landing's plain buttons
- * are for.
- *
- * @param {{ search?: string, docked?: boolean }} [input]
- * @returns {boolean}
+ * @param {{
+ *   viewport: { width: number, height: number },
+ *   image: { width: number, height: number },
+ *   anchor: { x: number, y: number },
+ *   points: readonly { id: string, x: number, y: number, radius: number }[],
+ * }} input Points are fractions of the image (`radius` of its height); `anchor` is its `object-position`.
+ * @returns {{ id: string, x: number, y: number, radius: number }[]} In viewport pixels.
  */
-export const shouldShowIntro = ({ search = '', docked = false } = {}) => {
-  if (docked) return false;
-  try {
-    return !new URLSearchParams(search).has('cmd');
-  } catch {
-    return true;
-  }
+export const coverPoints = ({ viewport, image, anchor, points }) => {
+  const cover = Math.max(viewport.width / image.width, viewport.height / image.height);
+  const width = image.width * cover;
+  const height = image.height * cover;
+  return points.map(({ id, x, y, radius }) => ({
+    id,
+    x: (viewport.width - width) * anchor.x + x * width,
+    y: (viewport.height - height) * anchor.y + y * height,
+    radius: radius * height,
+  }));
 };
 
 /** Longest side the zoomed poster may reach, as a multiple of the viewport. */

@@ -11,7 +11,7 @@
  * per-theme extras (e.g. `.download-cv-btn`).
  */
 export const THEMES = new Map([
-  ['purple', { accent: '#8A2BE2', bg: 'rgba(20, 20, 20, 0.5)' }],
+  ['purple', { accent: '#A566FF', bg: 'rgba(20, 20, 20, 0.5)' }],
   ['green', { accent: '#27c93f', bg: 'rgba(0, 20, 5, 0.55)' }],
   ['amber', { accent: '#ffbd2e', bg: 'rgba(20, 15, 0, 0.55)' }],
   ['spiderman', { accent: '#ff0000', bg: 'rgba(0, 20, 50, 0.75)' }],

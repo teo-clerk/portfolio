@@ -1,46 +1,45 @@
-import { AI_NOTE, EARTH_PROJECT, FEATURED_PROJECTS } from '../data/featuredProjects';
+import { AI_NOTE, FEATURED_PROJECTS } from '../data/featuredProjects';
+import floodfusion from './assets/projects/floodfusion.webp';
 import lacasitaos from './assets/projects/lacasitaos.webp';
 import mdlearn from './assets/projects/mdlearn.webp';
 import scinet from './assets/projects/scinet.webp';
+import terraIncerta from './assets/projects/terra-incerta.webp';
 
 const IMAGES = new Map([
+  ['floodfusion', floodfusion],
   ['lacasitaos', lacasitaos],
   ['mdlearn', mdlearn],
   ['scinet', scinet],
+  ['terra-incerta', terraIncerta],
 ]);
 
-/** Every screenshot is saved at this size, so the panel does not jump while they load. */
+/** Every screenshot is saved at this size, so the card does not jump while they load. */
 const IMAGE_WIDTH = 1200;
 const IMAGE_HEIGHT = 675;
 
 /**
- * The top of the Mars panel: three projects as one sentence, a link and a
- * screenshot, then a one-line pointer to the project that lives on Earth.
+ * A planet's projects as a picture, a name, one sentence and a link. The
+ * terminal beside them has the details.
  *
- * @param {{ onSelect: (id: string) => void }} props
+ * @param {{ stopId: string }} props
  */
-const FeaturedProjects = ({ onSelect }) => (
-  <div className="map-projects">
-    <ul>
-      {FEATURED_PROJECTS.map(({ id, name, sentence, url, linkLabel, alt }) => (
-        <li key={id} className="map-project">
-          <h3>{name}</h3>
-          <p>{sentence}</p>
+const FeaturedProjects = ({ stopId }) => (
+  <>
+    <ul className="featured">
+      {FEATURED_PROJECTS.filter(({ stop }) => stop === stopId).map(({ id, name, sentence, url, alt }) => (
+        <li key={id}>
           <a href={url} target="_blank" rel="noopener noreferrer">
-            {linkLabel}
+            <img src={IMAGES.get(id)} alt={alt} width={IMAGE_WIDTH} height={IMAGE_HEIGHT} decoding="async" />
+            <strong>
+              {name} <span aria-hidden="true">↗</span>
+            </strong>
+            <span className="featured-sentence">{sentence}</span>
           </a>
-          <img src={IMAGES.get(id)} alt={alt} width={IMAGE_WIDTH} height={IMAGE_HEIGHT} decoding="async" />
         </li>
       ))}
     </ul>
-    <p className="map-projects-earth">
-      {EARTH_PROJECT}, my flood maps from satellite radar, has its own planet:{' '}
-      <button type="button" className="map-cmd" onClick={() => onSelect('earth')}>
-        go to Earth
-      </button>
-    </p>
-    <p className="map-projects-note">{AI_NOTE}</p>
-  </div>
+    <p className="featured-note">{AI_NOTE}</p>
+  </>
 );
 
 export default FeaturedProjects;

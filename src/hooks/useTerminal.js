@@ -17,6 +17,14 @@ const isSkipKey = (e) =>
     !e.ctrlKey && !e.metaKey && !e.altKey
     && (e.key.length === 1 || e.key === 'Enter' || e.key === 'Escape');
 
+/** Width of one character of the welcome art, as a fraction of its font size (monospace). */
+const ART_CHAR_WIDTH = 0.6;
+const ART_FONT_PX = 12;
+
+/** Widest line of an ASCII art block, in pixels at the size desktops show it. */
+const artWidth = (art) =>
+    Math.max(...art.replace(/<[^>]*>/g, '').split('\n').map((line) => line.length)) * ART_CHAR_WIDTH * ART_FONT_PX;
+
 const paintTheme = (name, theme) => {
     document.documentElement.setAttribute('data-theme', name);
     document.documentElement.style.setProperty('--accent-color', theme.accent);
@@ -70,12 +78,14 @@ const applyTheme = (name) => {
  * @param {{
  *   initialCommand?: string | null,
  *   onUndock?: () => void,
+ *   onCommand?: (name: string) => void,
  * }} [options]
  *   `initialCommand` runs once the welcome message has finished: a `?cmd=`
- *   deep link, or the shortcut chosen on the orbit landing. `onUndock` is what
- *   `exit` calls to leave the terminal for the landing.
+ *   deep link, or the shortcut chosen in orbit. `onUndock` is what `exit` calls
+ *   to leave the terminal. `onCommand` reports the registry name of every
+ *   command that runs, so the scene can fly to the matching planet.
  */
-export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
+export const useTerminal = ({ initialCommand = null, onUndock, onCommand } = {}) => {
     const [history, setHistory] = useState([]);
     const [inputVal, setInputVal] = useState('');
     const [commandHistory, setCommandHistory] = useState([]);
@@ -100,6 +110,12 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         return arrivalCommand ? [arrivalCommand] : [];
     });
     
+    // A command chosen outside the terminal (a planet, a button) while another
+    // line was still being typed: it runs as soon as that line is finished.
+    const [pendingRequest, setPendingRequest] = useState(null);
+    // The line the next scroll should put at the top, instead of the end.
+    const scrollAnchorRef = useRef(null);
+
     const inputRef = useRef(null);
     const terminalBodyRef = useRef(null);
     const audioRefs = useRef({});
@@ -114,10 +130,14 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         volumeRef.current = globalVolume;
     }, [globalVolume]);
 
+    // The terminal shares the screen with the solar system, so its own width
+    // decides which art fits, not the window's.
     const getAsciiArt = () => {
-        if (window.innerWidth > 1200) return asciiArtFull;
-        if (window.innerWidth > 768) return asciiArt;
-        return asciiArtMobile;
+        if (window.innerWidth <= 768) return asciiArtMobile;
+        const body = terminalBodyRef.current;
+        const padding = body ? parseFloat(getComputedStyle(body).paddingLeft) * 2 : 0;
+        const room = (body?.clientWidth ?? 0) - padding;
+        return [asciiArtFull, asciiArt].find((art) => artWidth(art) <= room) ?? asciiArtMobile;
     };
 
     const playSound = (soundFileName) => {
@@ -162,7 +182,7 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         }
 
         const art = getAsciiArt();
-        const welcomeMessage = `<div style="color:var(--accent-color); margin-top: 15px; font-weight: bold;">TeoOS v20.26 (H-Farm Edition)</div><div style="color:#aaa; margin-top: 5px;">Welcome to the interactive terminal. Type <span class="command-highlight" data-cmd="help">help</span> to see all commands.</div><div style="margin-top: 12px; font-size: 0.9rem; color: #888;">Quick Start:</div><div style="display: flex; gap: 12px; margin-top: 6px;"><span class="command-highlight" data-cmd="about">#about</span> <span class="command-highlight" data-cmd="floodfusion">#floodfusion</span> <span class="command-highlight" data-cmd="projects">#projects</span> <span class="command-highlight" data-cmd="tour">#tour</span></div><br>`;
+        const welcomeMessage = `<div style="color:var(--accent-color); margin-top: 15px; font-weight: bold;">TeoOS v20.26 (H-Farm Edition)</div><div style="color:#aaa; margin-top: 5px;">Welcome to the interactive terminal. Type <span class="command-highlight" data-cmd="help">help</span> to see all commands.</div><div style="margin-top: 12px; font-size: 0.9rem; color: #888;">Quick Start:</div><div style="display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px;"><span class="command-highlight" data-cmd="about">#about</span> <span class="command-highlight" data-cmd="floodfusion">#floodfusion</span> <span class="command-highlight" data-cmd="projects">#projects</span> <span class="command-highlight" data-cmd="tour">#tour</span></div><br>`;
         setHistory([{ 
             id: 'init', 
             content: art + welcomeMessage, 
@@ -198,9 +218,14 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
     }, []);
 
     useEffect(() => {
-        if (terminalBodyRef.current) {
-            terminalBodyRef.current.scrollTop = terminalBodyRef.current.scrollHeight;
-        }
+        const body = terminalBodyRef.current;
+        if (!body) return;
+        const anchorId = scrollAnchorRef.current;
+        scrollAnchorRef.current = null;
+        const anchor = anchorId ? body.querySelector(`[data-line="${anchorId}"]`) : null;
+        body.scrollTop = anchor
+            ? body.scrollTop + anchor.getBoundingClientRect().top - body.getBoundingClientRect().top
+            : body.scrollHeight;
     }, [history, isTyping]);
 
     useEffect(() => {
@@ -242,16 +267,21 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         return () => clearTimeout(timeout);
     }, [isTyping, tourQueue]);
 
-    const runCommand = (cmd) => {
+    /**
+     * `isShortcut`: the visitor clicked a planet or a button instead of typing.
+     * They came to read, so the output appears at once, from its first line.
+     */
+    const runCommand = (cmd, { isShortcut = false } = {}) => {
         if (isTyping) return;
         
         const trimmedCmd = cmd.trim();
         if (!trimmedCmd) return;
 
         const newHistory = [...history];
+        const commandLineId = Date.now() + '-cmd';
         
         newHistory.push({
-            id: Date.now() + '-cmd',
+            id: commandLineId,
             content: `<div class="input-line"><span class="prompt">visitor@teoclerici:~$</span> <span>${escapeHtml(trimmedCmd)}</span></div>`,
             type: 'command',
             isAnimated: false
@@ -264,12 +294,13 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
             cmd: trimmedCmd, newHistory, history, 
             setHistory, setInputVal, setShowGame, setShowMatrix, setShowDoom, setShowSnake, applyTheme,
             globalVolume, setGlobalVolume, playSound, toggleLoopingSound, setIsTyping,
-            commandHistory, setCommandHistory, setHistoryIndex, setTourQueue, onUndock
+            commandHistory, setCommandHistory, setHistoryIndex, setTourQueue, onUndock, isShortcut
         };
 
         // Exact match, then pattern match. CV content commands are ordinary
         // registry entries now, so there is no cvData fallback to consult.
         const resolved = resolveCommand(lowerCmd);
+        if (resolved) onCommand?.(resolved.command.name);
         const result = resolved
             ? (resolved.isDynamic
                 ? resolved.command.runDynamic(trimmedCmd, ctx)
@@ -285,6 +316,10 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         if (!result) {
             outputContent = `<div>Command not found: <span class="command-highlight" data-cmd="help">${escapeHtml(trimmedCmd)}</span>. Type 'help' for available commands.</div><br>`;
             shouldAnimate = false;
+        }
+        if (isShortcut) {
+            shouldAnimate = false;
+            scrollAnchorRef.current = commandLineId;
         }
 
         if (specialAction) specialAction();
@@ -311,6 +346,26 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         const lines = terminalBodyRef.current?.querySelectorAll('.output-line');
         lines?.[lines.length - 1]?.click();
     };
+
+    /** Run a command chosen outside the terminal. The latest choice wins, and it ends a running tour. */
+    const requestCommand = (cmd) => {
+        setTourQueue([]);
+        if (!isTyping) {
+            runCommand(cmd, { isShortcut: true });
+            return;
+        }
+        setPendingRequest(cmd);
+        skipTypewriter();
+    };
+
+    useEffect(() => {
+        if (isTyping || !pendingRequest) return;
+        const timeout = setTimeout(() => {
+            setPendingRequest(null);
+            runCommandRef.current?.(pendingRequest, { isShortcut: true });
+        }, 0);
+        return () => clearTimeout(timeout);
+    }, [isTyping, pendingRequest]);
 
     // The input stays enabled while output is typing. It used to be `disabled`,
     // which dropped focus on every command (closing the on-screen keyboard on
@@ -381,6 +436,7 @@ export const useTerminal = ({ initialCommand = null, onUndock } = {}) => {
         handleKeyDown,
         handleInputChange,
         runCommand,
+        requestCommand,
         showGame,
         setShowGame,
         showMatrix,

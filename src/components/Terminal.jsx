@@ -1,9 +1,10 @@
-import React, { useEffect, useRef, useCallback, useState } from 'react';
+import React, { useEffect, useImperativeHandle, useRef, useCallback, useState } from 'react';
 import { useTerminal } from '../hooks/useTerminal';
 import { useTypewriter } from '../hooks/useTypewriter';
 import { useTiltEffect } from '../hooks/useTiltEffect';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useLatestRef } from '../hooks/useLatestRef';
+import { isTouchLike } from '../utils/deviceTier';
 import { readStorage, writeStorage } from '../utils/storage';
 import { PongGame } from './PongGame';
 import SnakeGame from './SnakeGame';
@@ -18,13 +19,14 @@ const OutputLine = React.memo(({ id, content, isAnimated, onAnimationComplete })
   const { containerRef, skip } = useTypewriter(content, () => onAnimationComplete(id));
 
   if (!isAnimated) {
-    return <div className="output-line" dangerouslySetInnerHTML={{ __html: content }} />;
+    return <div className="output-line" data-line={id} dangerouslySetInnerHTML={{ __html: content }} />;
   }
 
   return (
     <div
       ref={containerRef}
       className="output-line"
+      data-line={id}
       onClick={skip}
     />
   );
@@ -46,6 +48,9 @@ OutputLine.displayName = 'OutputLine';
 /** Idle time before the first-visit hint appears, and the key that retires it. */
 const IDLE_HINT_MS = 8000;
 const HINT_SEEN_KEY = 'hintSeen';
+
+/** Tilt of the panel while it shares the screen. */
+const DOCKED_TILT_DEG = 1.5;
 
 const doomStyles = {
   wrapper: {
@@ -125,7 +130,20 @@ const DoomOverlay = ({ onExit }) => {
   );
 };
 
-const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
+const isEditable = (element) => Boolean(element?.closest?.('input, textarea, select, iframe, [contenteditable="true"]'));
+
+/**
+ * @param {{
+ *   ref?: import('react').Ref<{ run: (command: string) => void }>,
+ *   isExpanded?: boolean,
+ *   onToggleExpand?: () => void,
+ *   onOverlayChange?: (isActive: boolean) => void,
+ *   onCommand?: (name: string) => void,
+ *   initialCommand?: string | null,
+ *   onUndock?: () => void,
+ * }} props `ref.run` runs a command chosen outside the terminal (a planet, a button).
+ */
+const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, onCommand, initialCommand = null, onUndock }) => {
   const {
     history,
     inputVal,
@@ -136,6 +154,7 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
     handleKeyDown,
     handleInputChange,
     runCommand,
+    requestCommand,
     showGame,
     setShowGame,
     showMatrix,
@@ -144,9 +163,10 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
     setShowDoom,
     showSnake,
     setShowSnake,
-  } = useTerminal({ initialCommand, onUndock });
+  } = useTerminal({ initialCommand, onUndock, onCommand });
 
-  const turbulenceRef = useRef(null);
+  useImperativeHandle(ref, () => ({ run: requestCommand }));
+
   const wrapperRef = useRef(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [idleHint, setIdleHint] = useState(false);
@@ -169,7 +189,14 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
     const lines = historyRef.current;
     if (lines[lines.length - 1]?.id !== id) return;
     setIsTyping(false);
-    setTimeout(() => inputRef.current?.focus(), 10);
+    setTimeout(() => {
+      const active = document.activeElement;
+      // Never take the focus from a control outside the terminal, and on a
+      // phone never open the keyboard over the answer someone tapped for.
+      const isElsewhere = active && active !== document.body && !wrapperRef.current?.contains(active);
+      if (isElsewhere || (isTouchLike() && active !== inputRef.current)) return;
+      inputRef.current?.focus();
+    }, 10);
   }, [historyRef, setIsTyping, inputRef]);
 
   // Report overlay state upward so the WebGL background can stop rendering
@@ -178,46 +205,9 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
     onOverlayChange?.(overlayActive);
   }, [overlayActive, onOverlayChange]);
 
-  // Liquid distortion animation.
-  //
-  // SVG filters are CPU-rasterized in most browsers, and this one is stacked on
-  // top of a backdrop-filter over the whole panel. Safari was already opted out;
-  // coarse pointers and reduced-motion users now are too — index.css drops the
-  // filter entirely for them so there is nothing to animate.
-  useEffect(() => {
-    const isSafari = /^((?!chrome|android).)*safari/i.test(navigator.userAgent);
-    const coarse = window.matchMedia('(pointer: coarse)').matches;
-    const reduced = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (isSafari || coarse || reduced) {
-      if (turbulenceRef.current) {
-        turbulenceRef.current.setAttribute('baseFrequency', '0.005 0.005');
-      }
-      return;
-    }
-
-    let frames = 0;
-    let animationId;
-
-    const animate = () => {
-      // Pause SVG filter calculations when heavy overlays are visible
-      if (!overlayActive) {
-        if (frames % 3 === 0) {
-          const val = 0.005 + Math.sin(frames * 0.002) * 0.002;
-          if (turbulenceRef.current) {
-            turbulenceRef.current.setAttribute('baseFrequency', `0.005 ${val}`);
-          }
-        }
-        frames++;
-      }
-      animationId = requestAnimationFrame(animate);
-    };
-
-    animate();
-    return () => cancelAnimationFrame(animationId);
-  }, [overlayActive]);
-
-  useTiltEffect(wrapperRef);
+  // Beside the solar system the pointer is mostly elsewhere, so the panel would
+  // always be tilted while someone reads it: keep it slight.
+  useTiltEffect(wrapperRef, { maxRotation: isExpanded ? 5 : DOCKED_TILT_DEG });
 
   // Cmd/Ctrl+K opens the palette from anywhere, including while output is
   // still being typed.
@@ -231,6 +221,19 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, []);
+
+  // Typing always reaches the prompt, also right after a click on a planet or a
+  // button. Focusing during keydown lets the same key land in the input.
+  useEffect(() => {
+    if (overlayActive || paletteOpen) return undefined;
+    const onKey = (e) => {
+      if (e.defaultPrevented || e.isComposing || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (e.key.length !== 1 || e.key === ' ' || isEditable(e.target)) return;
+      inputRef.current?.focus();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [overlayActive, paletteOpen, inputRef]);
 
   // A blank CLI is the site's biggest bounce risk for non-technical visitors.
   // After a spell of no typing, nudge the placeholder toward the conversion
@@ -246,11 +249,11 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
   }, [inputVal, isTyping, overlayActive]);
 
   // Any keystroke means they found their way in — retire the hint for good.
-  useEffect(() => {
-    if (!inputVal) return;
+  const handleTyped = (event) => {
     setIdleHint(false);
     writeStorage('localStorage', HINT_SEEN_KEY, 'true');
-  }, [inputVal]);
+    handleInputChange(event);
+  };
 
   const closePalette = useCallback(() => {
     setPaletteOpen(false);
@@ -355,22 +358,6 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
 
       <div className="scanlines"></div>
 
-      <svg className="svg-filters" aria-hidden="true">
-        <defs>
-          <filter id="liquid-distortion">
-            <feTurbulence
-              ref={turbulenceRef}
-              type="fractalNoise"
-              baseFrequency="0.005 0.005"
-              numOctaves="1"
-              result="noise"
-              seed="1"
-            />
-            <feDisplacementMap in="SourceGraphic" in2="noise" scale="15" xChannelSelector="R" yChannelSelector="G" />
-          </filter>
-        </defs>
-      </svg>
-
       <div
         className="terminal-wrapper"
         id="terminal-wrapper"
@@ -388,6 +375,23 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
               <div className="light green"></div>
             </div>
             <div className="terminal-title">visitor@teoclericijurado: ~</div>
+            {onToggleExpand && (
+              <button
+                type="button"
+                className="terminal-expand"
+                aria-pressed={isExpanded}
+                aria-label={isExpanded ? 'Shrink the terminal' : 'Expand the terminal'}
+                title={isExpanded ? 'Shrink' : 'Expand'}
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onToggleExpand();
+                }}
+              >
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                  <path d={isExpanded ? 'M9 4v5H4M15 20v-5h5M4 9l6-6M20 15l-6 6' : 'M14 4h6v6M10 20H4v-6M20 4l-7 7M4 20l7-7'} />
+                </svg>
+              </button>
+            )}
           </div>
 
           <div
@@ -426,7 +430,7 @@ const Terminal = ({ onOverlayChange, initialCommand = null, onUndock }) => {
                 ref={inputRef}
                 type="text"
                 value={inputVal}
-                onChange={handleInputChange}
+                onChange={handleTyped}
                 onKeyDown={handleKeyDown}
                 disabled={showGame}
                 placeholder={

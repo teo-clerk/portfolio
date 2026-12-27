@@ -1,6 +1,7 @@
 import { useEffect, useRef } from 'react';
 
-const MAX_ROT = 5;
+/** Degrees at the edge of the window. */
+const DEFAULT_MAX_ROTATION = 5;
 
 /**
  * Parallax tilt on the terminal shell, driven by pointer position.
@@ -16,7 +17,7 @@ const MAX_ROT = 5;
  *     transformed carries both `backdrop-filter` and an SVG `filter`, making it
  *     about the most expensive thing on the page to invalidate repeatedly.
  */
-export const useTiltEffect = (targetRef, { enabled = true } = {}) => {
+export const useTiltEffect = (targetRef, { enabled = true, maxRotation = DEFAULT_MAX_ROTATION } = {}) => {
   const latest = useRef({ x: 0, y: 0 });
   const rafId = useRef(0);
 
@@ -31,8 +32,8 @@ export const useTiltEffect = (targetRef, { enabled = true } = {}) => {
       if (!el) return;
 
       const { x, y } = latest.current;
-      const rotX = ((y - window.innerHeight / 2) / (window.innerHeight / 2)) * -MAX_ROT;
-      const rotY = ((x - window.innerWidth / 2) / (window.innerWidth / 2)) * MAX_ROT;
+      const rotX = ((y - window.innerHeight / 2) / (window.innerHeight / 2)) * -maxRotation;
+      const rotY = ((x - window.innerWidth / 2) / (window.innerWidth / 2)) * maxRotation;
       el.style.transform = `perspective(1000px) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
     };
 
@@ -48,5 +49,5 @@ export const useTiltEffect = (targetRef, { enabled = true } = {}) => {
       if (rafId.current) cancelAnimationFrame(rafId.current);
       rafId.current = 0;
     };
-  }, [targetRef, enabled]);
+  }, [targetRef, enabled, maxRotation]);
 };

@@ -1,10 +1,12 @@
 /**
- * Renders the still images of the orbit scene:
+ * Renders the still images of the 3D scene:
  *
- *   src/intro/assets/orbit-poster-{landscape,portrait}.{avif,webp}
- *       what the landing shows before (or instead of) the live Three.js scene
+ *   src/intro/assets/system-poster-{landscape,portrait}.{avif,webp}
+ *       the solar system, shown before (or instead of) the live Three.js scene
+ *   src/intro/assets/orbit-poster-{landscape,portrait}.webp
+ *       the workstation above the Earth, shown after `exit` without the live scene
  *   src/intro/posterMeta.js
- *       where the monitor's screen sits in each poster, for the zoom "fly-in"
+ *       where the planets are in the first, and the monitor's screen in the second
  *   public/og-card.jpg
  *       the 1200x630 social-sharing card
  *
@@ -38,8 +40,10 @@ const PLAYWRIGHT_FROM = process.env.PLAYWRIGHT_FROM ?? join(ROOT, 'package.json'
  * on: landscape for desktops (with the glow pass), portrait for phones.
  */
 const POSTERS = [
-  { name: 'landscape', width: 1600, height: 900, quality: 'high' },
-  { name: 'portrait', width: 900, height: 1800, quality: 'lite' },
+  { file: 'orbit-poster-landscape', key: 'landscape', view: 'home', width: 1600, height: 900, quality: 'high' },
+  { file: 'orbit-poster-portrait', key: 'portrait', view: 'home', width: 900, height: 1800, quality: 'lite' },
+  { file: 'system-poster-landscape', key: 'systemLandscape', view: 'map', width: 1600, height: 900, quality: 'high' },
+  { file: 'system-poster-portrait', key: 'systemPortrait', view: 'map', width: 412, height: 915, scale: 2, quality: 'lite' },
 ];
 const OG_CARD = { width: 1200, height: 630 };
 
@@ -58,8 +62,15 @@ const blankPagePlugin = () => ({
   },
 });
 
-/** Runs in the browser: render one frozen frame and report where the screen is. */
-const renderFrame = async ({ width, height, quality, card }) => {
+/** Runs in the browser, on the real page: the free area the scene is framed in, as fractions. */
+const readFrame = async () => {
+  await document.fonts.ready;
+  const { left, top, width, height } = document.querySelector('.deck-area').getBoundingClientRect();
+  return { x: left / innerWidth, y: top / innerHeight, width: width / innerWidth, height: height / innerHeight };
+};
+
+/** Runs in the browser: render one frozen frame and report where things are in it. */
+const renderFrame = async ({ width, height, quality, view = 'home', frame, card }) => {
   await Promise.all([document.fonts.load('15px "Fira Code"'), document.fonts.load('bold 40px "Fira Code"')]);
   const { createOrbitScene } = await import('/src/intro/orbitScene.js');
 
@@ -68,16 +79,17 @@ const renderFrame = async ({ width, height, quality, card }) => {
   document.body.replaceChildren(canvas);
 
   const scene = await new Promise((done) => {
-    const created = createOrbitScene(canvas, { quality, onReady: () => done(created) });
+    const created = createOrbitScene(canvas, { quality, startView: view, frame, onReady: () => done(created) });
   });
   scene.freeze();
   // Read back in the same task as the render: the drawing buffer is still valid.
-  const screen = scene.getScreenRect();
+  const screen = view === 'home' ? scene.getScreenRect() : null;
+  const stops = view === 'map' ? scene.getStopPoints() : null;
 
   if (!card) {
     const png = canvas.toDataURL('image/png');
     scene.dispose();
-    return { screen, dataUrl: png };
+    return { screen, stops, dataUrl: png };
   }
 
   // Social card: the same frame with the name set over a left-hand scrim.
@@ -137,19 +149,25 @@ const main = async () => {
 
   try {
     const meta = {};
-    for (const { name, width, height, quality } of POSTERS) {
-      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: 1 });
+    for (const { file, key, view, width, height, scale = 1, quality } of POSTERS) {
+      const page = await browser.newPage({ viewport: { width, height }, deviceScaleFactor: scale, reducedMotion: 'reduce' });
+      let frame;
+      if (view === 'map') {
+        await page.goto(`${origin}/`, { waitUntil: 'networkidle' });
+        frame = await page.evaluate(readFrame);
+      }
       await page.goto(`${origin}/__poster`);
-      const { screen, dataUrl } = await page.evaluate(renderFrame, { width, height, quality });
+      const { screen, stops, dataUrl } = await page.evaluate(renderFrame, { width, height, quality, view, frame });
       await page.close();
 
-      const png = join(work, `${name}.png`);
+      const png = join(work, `${file}.png`);
       writeFileSync(png, decode(dataUrl));
-      execFileSync('avifenc', ['-q', '58', '-s', '3', png, join(ASSETS, `orbit-poster-${name}.avif`)], { stdio: 'ignore' });
-      execFileSync('magick', [png, '-quality', '80', '-define', 'webp:method=6', join(ASSETS, `orbit-poster-${name}.webp`)]);
+      if (view === 'map') execFileSync('avifenc', ['-q', '62', '-s', '3', png, join(ASSETS, `${file}.avif`)], { stdio: 'ignore' });
+      execFileSync('magick', [png, '-quality', '80', '-define', 'webp:method=6', join(ASSETS, `${file}.webp`)]);
 
-      meta[name] = { width, height, screen: Object.fromEntries(Object.entries(screen).map(([k, v]) => [k, round(v)])) };
-      process.stdout.write(`poster ${name}: ${width}x${height}, screen ${JSON.stringify(meta[name].screen)}\n`);
+      const rounded = (record) => Object.fromEntries(Object.entries(record).map(([k, v]) => [k, typeof v === 'number' ? round(v) : v]));
+      meta[key] = { width, height, ...(screen ? { screen: rounded(screen) } : { stops: stops.map(rounded) }) };
+      process.stdout.write(`${file}: ${width}x${height}\n`);
     }
 
     const page = await browser.newPage({ viewport: OG_CARD, deviceScaleFactor: 1 });
@@ -168,16 +186,12 @@ const main = async () => {
     writeFileSync(join(ROOT, 'public/og-card.jpg'), decode(dataUrl));
     process.stdout.write('og card: public/og-card.jpg\n');
 
-    const frozen = (value) => `Object.freeze(${value})`;
-    const entry = ({ width, height, screen }) =>
-      frozen(`{ width: ${width}, height: ${height}, screen: ${frozen(JSON.stringify(screen).replace(/"/g, '').replace(/([:,])/g, '$1 ').replace('{', '{ ').replace('}', ' }'))} }`);
     writeFileSync(
       join(ROOT, 'src/intro/posterMeta.js'),
       `// Generated by scripts/render-poster.mjs — do not edit by hand.\n` +
-        `// \`screen\` is the monitor glass as fractions of the image (centre and size).\n` +
-        `export const POSTER_META = Object.freeze({\n` +
-        POSTERS.map(({ name }) => `  ${name}: ${entry(meta[name])},\n`).join('') +
-        `});\n`
+        `// Fractions of the image. \`screen\` is the monitor glass (centre and size); \`stops\`\n` +
+        `// are the planets' centres, with \`radius\` as a fraction of the height.\n` +
+        `export const POSTER_META = Object.freeze(${JSON.stringify(meta, null, 2).replace(/"(\w+)":/g, '$1:').replace(/"/g, "'")});\n`
     );
   } finally {
     await browser.close();

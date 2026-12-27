@@ -10,8 +10,8 @@
  * Sun from the globe the workstation floats above.
  *
  * Section keys must exist in `cvData` and be link-safe terminal commands
- * (tests/solarMap.test.js checks both); the first section's command is what
- * "Open in terminal" runs.
+ * (tests/solarMap.test.js checks both). Choosing a planet runs the first
+ * section's command; running any section's command flies to its planet.
  */
 
 export const EARTH_ORBIT_RADIUS = 400;
@@ -59,7 +59,7 @@ const SPIN_PHASE = Object.freeze({ jupiter: 0, mars: 0, mercury: 0, neptune: 0 }
  *   stripLabel?: string,
  * }} Stop
  *   `stripLabel`: shorter text for the strip, when the first section's title does not fit a phone.
- *   `hasFeaturedProjects`: the panel opens with the cards in data/featuredProjects.js.
+ *   `hasFeaturedProjects`: the card shows this stop's pictures from data/featuredProjects.js.
  *   `phaseDeg` is where the body starts on its orbit, measured from Earth's
  *   position around the Sun. `dayHours` is negative for retrograde rotation.
  *   `palette` feeds the surface shader.
@@ -127,8 +127,9 @@ export const STOPS = Object.freeze(
       dayHours: 23.93,
       color: '#5b9cf0',
       palette: ['#1d4f8f', '#3f7f4a', '#f2f5fa'],
-      tagline: 'Flood maps from radar',
-      sections: [section('floodfusion', 'FloodFusion')],
+      tagline: 'What I build for Earth observation',
+      sections: [section('floodfusion', 'FloodFusion'), section('terra-incerta', 'Terra Incerta')],
+      hasFeaturedProjects: true,
     },
     {
       id: 'mars',
@@ -191,7 +192,7 @@ export const STOPS = Object.freeze(
       palette: ['#bfeef0', '#8ed3dc', '#6fb3c4'],
       tagline: 'What I have written',
       sections: [section('publications', 'Publications')],
-      stripLabel: 'Preprint',
+      stripLabel: 'Papers',
     },
     {
       id: 'neptune',
@@ -211,8 +212,11 @@ export const STOPS = Object.freeze(
   ].map((stop) => Object.freeze({ ...stop, spinPhase: SPIN_PHASE[stop.id] ?? 0, overviewScale: overviewScale(stop.kind), palette: Object.freeze(stop.palette), sections: Object.freeze(stop.sections) }))
 );
 
-/** The command "Open in terminal" runs for a stop. */
+/** The command that choosing a stop runs in the terminal. */
 export const stopCommand = (stop) => stop.sections[0].key;
+
+/** @returns {Stop | undefined} The stop a terminal command belongs to. */
+export const stopForCommand = (name) => STOPS.find((stop) => stop.sections.some(({ key }) => key === name));
 
 /** @returns {Stop | undefined} */
 export const findStop = (id) => STOPS.find((stop) => stop.id === id);

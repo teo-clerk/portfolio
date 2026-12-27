@@ -68,7 +68,7 @@ const monitorFontReady = () => {
 const resolved = () => Promise.resolve();
 
 /**
- * Owns the live Three.js scene behind the landing.
+ * Owns the live Three.js scene behind the page. It starts on the solar system.
  *
  * The scene module (and `three` with it) is fetched with a dynamic import after
  * the first paint, and only when `isEnabled` is true, so reduced-motion and
@@ -95,12 +95,15 @@ const resolved = () => Promise.resolve();
  *   enterMap: () => Promise<void>,
  *   exitMap: () => Promise<void>,
  *   focusStop: (id: string | null) => Promise<void>,
+ *   setFrame: (frame: { x: number, y: number, width: number, height: number }) => void,
+ *   setPaused: (isPaused: boolean) => void,
  *   setLabelListener: (listener: Function | null) => void,
  *   cancel: () => void,
  * }}
  *   `hasFailed`: there will be no live scene in this visit (no WebGL, a blocked
  *   chunk, or a device too slow for it). `dock()` starts the fly-in and resolves when it ends; null when the scene
- *   is not running. `cancel()` gives the scene up for good (the visitor docked
+ *   is not running. `setFrame()` says which part of the canvas is free of
+ *   other content; it may be called before the scene exists. `cancel()` gives the scene up for good (the visitor docked
  *   on the poster before it was ready), so no context is created just to be
  *   torn down a moment later.
  */
@@ -109,6 +112,8 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
   const [hasFailed, setHasFailed] = useState(false);
   const sceneRef = useRef(null);
   const isAbandonedRef = useRef(false);
+  const frameRef = useRef(undefined);
+  const isPausedRef = useRef(false);
   const qualityRef = useLatestRef(quality);
   const onActivateRef = useLatestRef(onActivate);
   const onStopSelectRef = useLatestRef(onStopSelect);
@@ -133,6 +138,8 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
 
         sceneRef.current = createOrbitScene(canvas, {
           quality: qualityRef.current,
+          startView: 'map',
+          frame: frameRef.current,
           onReady: () => {
             if (!cancelled && !isAbandonedRef.current) setIsLive(true);
           },
@@ -146,6 +153,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
             setHasFailed(true);
           },
         });
+        if (isPausedRef.current) sceneRef.current.setPaused(true);
       } catch (error) {
         // No WebGL, a blocked chunk, a lost network: the poster is the landing.
         console.warn('Orbit scene unavailable, keeping the still image.', error);
@@ -168,7 +176,15 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
   const enterMap = useCallback(() => sceneRef.current?.enterMap() ?? resolved(), []);
   const exitMap = useCallback(() => sceneRef.current?.exitMap() ?? resolved(), []);
   const focusStop = useCallback((id) => sceneRef.current?.focusStop(id) ?? resolved(), []);
+  const setFrame = useCallback((frame) => {
+    frameRef.current = frame;
+    sceneRef.current?.setFrame(frame);
+  }, []);
+  const setPaused = useCallback((isPaused) => {
+    isPausedRef.current = isPaused;
+    sceneRef.current?.setPaused(isPaused);
+  }, []);
   const setLabelListener = useCallback((listener) => sceneRef.current?.setLabelListener(listener), []);
 
-  return { isLive, hasFailed, dock, getDockMs, enterMap, exitMap, focusStop, setLabelListener, cancel: abandon };
+  return { isLive, hasFailed, dock, getDockMs, enterMap, exitMap, focusStop, setFrame, setPaused, setLabelListener, cancel: abandon };
 };

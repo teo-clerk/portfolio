@@ -1,7 +1,8 @@
 /**
- * The orbit scene: a retro workstation above the Earth, a radar satellite, the
- * Moon, and, one long zoom away, the solar system. Docking flies the camera
- * into the monitor; the map flies out to the planets.
+ * The 3D scene behind the terminal: the solar system, with a planet per part of
+ * the CV, and, one long zoom in, a retro workstation above the Earth with a
+ * radar satellite and the Moon. A visit starts on the system (`startView:
+ * 'map'`); `exit` flies to the workstation, and docking flies into its monitor.
  *
  * This module owns the renderer, the frame loop, input and the public API.
  * The pieces live in ./scene/. It is the single entry point to `three`: only
@@ -15,9 +16,12 @@
  *  - the device pixel ratio is clamped (per quality rung);
  *  - every geometry, material, texture and render target is disposed.
  *
- * Determinism: at t = 0 the scene draws exactly the still poster
- * (scripts/render-poster.mjs renders it from here). Nothing moves at t = 0,
+ * Determinism: at t = 0 the scene draws exactly the still posters
+ * (scripts/render-poster.mjs renders them from here). Nothing moves at t = 0,
  * random values are seeded, and the planets only move while the map is open.
+ *
+ * The page puts the terminal over part of the canvas. `setFrame` says which
+ * part is left free; the system and the planets are framed inside it.
  */
 import {
   ACESFilmicToneMapping,
@@ -80,25 +84,25 @@ const PORTRAIT_FIT = 2.55;
 const PORTRAIT_LOOK_DOWN = 0.18;
 
 /**
- * The map looks down on the ecliptic from this elevation and fits this radius
- * (past Neptune). On portrait screens the camera is also rolled, so the wide
- * ellipse of the orbits runs corner to corner and every planet fits, larger.
+ * The map fits this radius (past Neptune) in the free part of the screen. It
+ * looks down on the ecliptic from the height at which the ellipse of the orbits
+ * has the free area's own proportions, within these limits, so the system
+ * fills whatever room the terminal leaves.
  */
-const MAP_ELEVATION = MathUtils.degToRad(38);
-const MAP_ELEVATION_PORTRAIT = MathUtils.degToRad(42);
-const MAP_ROLL_PORTRAIT = MathUtils.degToRad(52);
 const MAP_FIT_RADIUS = 1370;
-const MAP_MAX_DISTANCE = 9000;
-/** A stop frames its planet at this fraction of the screen. */
-const STOP_FILL_LANDSCAPE = 0.42;
-const STOP_FILL_PORTRAIT = 0.62;
+const MAP_MIN_ELEVATION = MathUtils.degToRad(32);
+const MAP_MAX_ELEVATION = MathUtils.degToRad(64);
+const MAP_MAX_DISTANCE = 14000;
+/** Perspective makes the near half of the system larger than the far half. */
+const MAP_FIT_MARGIN = 1.12;
+/** A stop frames its planet at this fraction of the free area's shorter side. */
+const STOP_FILL = 0.68;
 /** The Sun is framed smaller: up close it is a wall of light. */
 const SUN_FILL_SCALE = 0.62;
 /** How far a ringed planet's view is tipped toward its pole, so the rings never sit edge-on. */
 const RING_VIEW_TILT = 0.8;
-/** Where the planet sits on screen while its panel is open (NDC). */
-const STOP_SHIFT_LANDSCAPE = new Vector2(-0.4, 0.02);
-const STOP_SHIFT_PORTRAIT = new Vector2(0, 0.42);
+/** The whole canvas is free until the page says otherwise. */
+const FULL_FRAME = Object.freeze({ x: 0, y: 0, width: 1, height: 1 });
 
 const HOME_TO_MAP_MS = 3000;
 const MAP_TO_HOME_MS = 2500;
@@ -110,7 +114,7 @@ const WARM_UP_PAUSE_MS = 20;
 /** How far (radians) flights bow upwards on their way between planets. */
 const FLIGHT_ARC = 0.42;
 
-/** Planet maps, fetched once the landing is live, so they never delay it. */
+/** Every body with an image map. The small ones are enough for the system view. */
 const PLANET_MAPS = Object.freeze({
   jupiter: { large: jupiterLargeUrl, small: jupiterSmallUrl },
   mars: { large: marsLargeUrl, small: marsSmallUrl },
@@ -123,6 +127,8 @@ const EARTH_STOP = findStop('earth');
 const HOME_YAW_LIMIT = 0.55;
 const HOME_PITCH_LIMIT = 0.28;
 const MAP_PITCH_LIMIT = 0.5;
+/** How far (radians) the system leans with the pointer. */
+const MAP_PARALLAX = 0.035;
 const DRAG_SPEED = 0.005;
 const DRAG_THRESHOLD_PX = 6;
 
@@ -132,25 +138,12 @@ const Y_AXIS = new Vector3(0, 1, 0);
 const Z_AXIS = new Vector3(0, 0, 1);
 
 /** Direction the map looks from: above the ecliptic, on the side the home camera faces from. */
-const mapDirection = (elevation) => {
+const MAP_LEVEL = (() => {
   const home = new Vector3(0.9, 0.85, LANDSCAPE_DISTANCE).normalize();
-  const level = home.addScaledVector(ECLIPTIC_NORMAL, -home.dot(ECLIPTIC_NORMAL)).normalize();
-  return level.multiplyScalar(Math.cos(elevation)).addScaledVector(ECLIPTIC_NORMAL, Math.sin(elevation)).normalize();
-};
-const MAP_DIRECTION = mapDirection(MAP_ELEVATION);
-const MAP_DIRECTION_PORTRAIT = mapDirection(MAP_ELEVATION_PORTRAIT);
-const MAP_UP_PORTRAIT = ECLIPTIC_NORMAL.clone()
-  .addScaledVector(MAP_DIRECTION_PORTRAIT, -ECLIPTIC_NORMAL.dot(MAP_DIRECTION_PORTRAIT))
-  .normalize()
-  .applyAxisAngle(MAP_DIRECTION_PORTRAIT, MAP_ROLL_PORTRAIT);
-
-/** Distance at which a tilted, rolled circle of `radius` fits the screen. */
-const fitCircle = ({ radius, elevation, roll, aspect }) => {
-  const depth = Math.sin(elevation);
-  const halfWidth = Math.hypot(Math.cos(roll), depth * Math.sin(roll));
-  const halfHeight = Math.hypot(Math.sin(roll), depth * Math.cos(roll));
-  return (radius / TAN_HALF_FOV) * Math.max(halfWidth / aspect, halfHeight);
-};
+  return home.addScaledVector(ECLIPTIC_NORMAL, -home.dot(ECLIPTIC_NORMAL)).normalize();
+})();
+const mapDirection = (out, elevation) =>
+  out.copy(MAP_LEVEL).multiplyScalar(Math.cos(elevation)).addScaledVector(ECLIPTIC_NORMAL, Math.sin(elevation)).normalize();
 
 const loadTexture = (loader, url, { onLoad, onSettle }) =>
   loader.load(
@@ -170,13 +163,16 @@ const loadTexture = (loader, url, { onLoad, onSettle }) =>
  * @param {HTMLCanvasElement} canvas
  * @param {{
  *   quality?: 'high' | 'lite' | 'minimal',
+ *   startView?: 'home' | 'map',
+ *   frame?: { x: number, y: number, width: number, height: number },
  *   bootLines?: readonly string[],
  *   onReady?: () => void,
  *   onActivate?: (target: 'workstation' | 'satellite') => void,
  *   onStopSelect?: (id: string) => void,
  *   onGiveUp?: () => void,
  * }} options
- *   `onReady` fires after the first frame with every texture (and the glow
+ *   `frame` is the part of the canvas the page leaves free, as fractions from
+ *   the top left. `onReady` fires after the first frame with every texture (and the glow
  *   pass, where used) in place: that frame matches the poster.
  *   `onGiveUp` fires if the device cannot keep up even on the lowest rung.
  * @returns {{
@@ -185,9 +181,12 @@ const loadTexture = (loader, url, { onLoad, onSettle }) =>
  *   enterMap: () => Promise<void>,
  *   exitMap: () => Promise<void>,
  *   focusStop: (id: string | null) => Promise<void>,
+ *   setFrame: (frame: { x: number, y: number, width: number, height: number }) => void,
+ *   setPaused: (isPaused: boolean) => void,
  *   setLabelListener: (listener: ((labels: object[]) => void) | null) => void,
  *   freeze: () => void,
  *   getScreenRect: () => { x: number, y: number, width: number, height: number },
+ *   getStopPoints: () => { id: string, x: number, y: number, radius: number }[],
  *   dispose: () => void,
  * }}
  * @throws If a WebGL context cannot be created.
@@ -207,7 +206,7 @@ export const createOrbitScene = (canvas, options = {}) => {
 const buildOrbitScene = (
   renderer,
   canvas,
-  { quality: initialQuality = 'high', bootLines = BOOT_LINES, onReady, onActivate, onStopSelect, onGiveUp }
+  { quality: initialQuality = 'high', startView = 'home', frame: initialFrame = FULL_FRAME, bootLines = BOOT_LINES, onReady, onActivate, onStopSelect, onGiveUp }
 ) => {
   let quality = QUALITY_SETTINGS[initialQuality] ? initialQuality : 'high';
   let settings = QUALITY_SETTINGS[quality];
@@ -265,16 +264,20 @@ const buildOrbitScene = (
 
   // ── State ────────────────────────────────────────────────────────────────
   /** @type {'home' | 'map' | 'stop' | 'docked'} */
-  let view = 'home';
+  let view = startView;
+  const startsOnMap = startView === 'map';
+  /** The part of the canvas the page leaves free (see setFrame). */
+  let free = initialFrame;
   let selectedId = null;
   let flight = null;
   let disposed = false;
   let frozen = false;
+  let paused = false;
   let readyReported = false;
   /** Every shader compiled and every texture uploaded: frames may be drawn. */
   let isPrepared = false;
-  /** Three textures, and the shaders (with the glow pass, where used). */
-  let pendingAssets = 4;
+  /** The home textures, the planets' (when they are the first thing seen), and the shaders. */
+  let pendingAssets = 4 + (startsOnMap ? Object.keys(PLANET_MAPS).length : 0);
   let frame = 0;
   let aspect = 1;
   let isPortrait = false;
@@ -289,9 +292,9 @@ const buildOrbitScene = (
   let lastRenderAt = 0;
   let lastScreenRefresh = -Infinity;
   let systemTime = 0;
-  let mapFade = 0;
+  let mapFade = startsOnMap ? 1 : 0;
   /** 0 at home or at a planet, 1 with the whole system in view: how much the small planets are enlarged. */
-  let overview = 0;
+  let overview = startsOnMap ? 1 : 0;
 
   let dockStartedAt = 0;
   let dockDurationMs = SCENE_DOCK_MS;
@@ -336,14 +339,19 @@ const buildOrbitScene = (
     return out;
   };
 
+  /** Puts a pose's target in the middle of the free part of the screen (NDC). */
+  const centreInFrame = (out) => out.shift.set((free.x + free.width / 2) * 2 - 1, 1 - (free.y + free.height / 2) * 2);
+
   const mapPose = (out) => {
-    const elevation = isPortrait ? MAP_ELEVATION_PORTRAIT : MAP_ELEVATION;
-    const distance = fitCircle({ radius: MAP_FIT_RADIUS, elevation, roll: isPortrait ? MAP_ROLL_PORTRAIT : 0, aspect });
+    const frameAspect = (aspect * free.width) / free.height;
+    const elevation = Math.asin(MathUtils.clamp(1 / frameAspect, Math.sin(MAP_MIN_ELEVATION), Math.sin(MAP_MAX_ELEVATION)));
+    // A circle seen from this height is as wide as its radius and sin(elevation) as tall.
+    const reach = Math.max(1 / (aspect * free.width), Math.sin(elevation) / free.height);
     out.target.copy(SUN_POSITION);
-    out.direction.copy(isPortrait ? MAP_DIRECTION_PORTRAIT : MAP_DIRECTION);
-    out.distance = Math.min(MAP_MAX_DISTANCE, distance * 1.1);
-    out.up.copy(isPortrait ? MAP_UP_PORTRAIT : ECLIPTIC_NORMAL);
-    out.shift.set(0, isPortrait ? 0.08 : 0.13);
+    mapDirection(out.direction, elevation);
+    out.distance = Math.min(MAP_MAX_DISTANCE, (MAP_FIT_RADIUS / TAN_HALF_FOV) * reach * MAP_FIT_MARGIN);
+    out.up.copy(ECLIPTIC_NORMAL);
+    centreInFrame(out);
     return out;
   };
 
@@ -351,7 +359,7 @@ const buildOrbitScene = (
     const stop = findStop(id);
     solar.positionOf(id, out.target);
     if (id === 'sun') {
-      out.direction.copy(MAP_DIRECTION);
+      mapDirection(out.direction, MAP_MIN_ELEVATION);
     } else {
       // Three-quarters lit: between the Sun and the planet, above the ecliptic.
       const sunward = scratch.copy(SUN_POSITION).sub(out.target).normalize();
@@ -364,11 +372,9 @@ const buildOrbitScene = (
     }
     const extent = stopExtent(stop);
     const fill = id === 'sun' ? SUN_FILL_SCALE : 1;
-    out.distance = isPortrait
-      ? extent / (STOP_FILL_PORTRAIT * fill * TAN_HALF_FOV * aspect)
-      : extent / (STOP_FILL_LANDSCAPE * fill * TAN_HALF_FOV);
+    out.distance = extent / (STOP_FILL * fill * TAN_HALF_FOV * Math.min(free.height, free.width * aspect));
     out.up.copy(ECLIPTIC_NORMAL);
-    out.shift.copy(isPortrait ? STOP_SHIFT_PORTRAIT : STOP_SHIFT_LANDSCAPE);
+    centreInFrame(out);
     return out;
   };
 
@@ -399,6 +405,9 @@ const buildOrbitScene = (
     if (view === 'home' && !frozen) {
       yaw += parallax.x * 0.055 + Math.sin(seconds * 0.17) * 0.01;
       pitch += parallax.y * 0.035 + Math.sin(seconds * 0.13) * 0.006;
+    } else if (view === 'map' && !frozen) {
+      yaw += parallax.x * MAP_PARALLAX;
+      pitch += parallax.y * MAP_PARALLAX;
     }
     if (yaw !== 0 || pitch !== 0) {
       // In the map the view turns around the system's own axis, however the camera is rolled.
@@ -431,7 +440,7 @@ const buildOrbitScene = (
           from: display,
           now,
           durationMs,
-          arc: view !== 'home' && toFade === 1 ? FLIGHT_ARC : 0,
+          arc: (view === 'map' || view === 'stop') && toFade === 1 ? FLIGHT_ARC : 0,
           to: () => {
             if (arrive === 'map') return mapPose(target);
             if (arrive === 'stop') return stopPose(target, selectedId);
@@ -455,7 +464,7 @@ const buildOrbitScene = (
     const done = flight;
     flight = null;
     view = done.arrive;
-    if (view === 'home') parallax.set(0, 0);
+    if (view === 'home' || view === 'map') parallax.set(0, 0);
     // The planets cost differently from the landing: check the frame rate here too.
     if ((view === 'map' || view === 'stop') && !frozen) startAssessment(performance.now());
     done.resolve();
@@ -520,9 +529,11 @@ const buildOrbitScene = (
     }
 
     // Camera.
-    if (!frozen && !drag.active && view === 'home') {
+    if (!frozen && !drag.active && (view === 'home' || view === 'map')) {
       parallax.x += (pointer.x - parallax.x) * 0.04;
       parallax.y += (pointer.y - parallax.y) * 0.04;
+    }
+    if (!frozen && !drag.active && view === 'home') {
       // Spring back after a drag.
       const spring = Math.exp(-dt * 5);
       drag.yaw *= spring;
@@ -551,30 +562,28 @@ const buildOrbitScene = (
   };
 
   // ── Labels for the map's HTML overlay ────────────────────────────────────
-  const labels = [];
+  /** Where every stop is on the canvas, in units of `width` and `height`, and how large. */
+  const projectStops = (width, height) =>
+    STOPS.map((stop) => {
+      solar.positionOf(stop.id, scratch);
+      const distance = scratch.distanceTo(camera.position);
+      scratch.project(camera);
+      return {
+        id: stop.id,
+        x: ((scratch.x + 1) / 2) * width,
+        y: ((1 - scratch.y) / 2) * height,
+        radius: ((stopExtent(stop) * solar.scaleOf(stop, overview, isPortrait)) / (distance * TAN_HALF_FOV)) * (height / 2),
+        isOnScreen: scratch.z < 1 && Math.abs(scratch.x) < 1.1 && Math.abs(scratch.y) < 1.1,
+      };
+    });
+
   const reportLabels = () => {
     if (!labelListener) return;
     const show = view === 'map' && !flight;
     if (!show && !labelsShown) return;
     labelsShown = show;
-    const width = canvas.clientWidth || 1;
-    const height = canvas.clientHeight || 1;
-    labels.length = 0;
-    for (const stop of STOPS) {
-      const { id } = stop;
-      solar.positionOf(id, scratch);
-      const distance = scratch.distanceTo(camera.position);
-      scratch.project(camera);
-      const radius = ((stopExtent(stop) * solar.scaleOf(stop, overview, isPortrait)) / (distance * TAN_HALF_FOV)) * (height / 2);
-      labels.push({
-        id,
-        x: ((scratch.x + 1) / 2) * width,
-        y: ((1 - scratch.y) / 2) * height,
-        radius,
-        visible: show && scratch.z < 1 && Math.abs(scratch.x) < 1.1 && Math.abs(scratch.y) < 1.1,
-      });
-    }
-    labelListener(labels);
+    const points = projectStops(canvas.clientWidth || 1, canvas.clientHeight || 1);
+    labelListener(points.map((point) => ({ ...point, visible: show && point.isOnScreen })));
   };
 
   /** Start judging the frame rate (see assess). */
@@ -707,14 +716,14 @@ const buildOrbitScene = (
     const verdict = assessFrames(assessing.intervals, quality);
     assessing = null;
     // Only now, so the work does not count against the device.
-    if (verdict === 'keep') preparePlanets();
+    if (verdict === 'keep') preparePlanets().then(loadLargeMaps);
     if (verdict === 'down') {
       // A flight that starts meanwhile is judged when it arrives.
       setQuality(nextQuality(quality)).then(() => {
         if (!disposed && !flight) startAssessment(performance.now());
       });
-    } else if (verdict === 'give-up' && view === 'home') {
-      // Only from the landing: someone already at a planet keeps the map, on the lowest rung.
+    } else if (verdict === 'give-up') {
+      // The page keeps working on the still image: the terminal holds everything the planets do.
       onGiveUp?.();
     }
   };
@@ -730,7 +739,7 @@ const buildOrbitScene = (
   };
 
   const start = () => {
-    if (disposed || frozen || frame || document.hidden) return;
+    if (disposed || frozen || paused || frame || document.hidden) return;
     lastNow = performance.now();
     // A check cut short by a hidden tab starts over on return; the time away
     // says nothing about the device.
@@ -852,43 +861,53 @@ const buildOrbitScene = (
     textures.push(texture);
     return true;
   };
-  const large = settings.earthMap === 'large';
-  loadTexture(loader, large ? earthLargeUrl : earthSmallUrl, {
-    onSettle: settle,
-    onLoad: (texture) => {
-      if (!keep(texture)) return;
-      earth.surfaceMaterial.uniforms.uDay.value = texture;
-      earth.surfaceMaterial.uniforms.uHasDay.value = 1;
-    },
-  });
-  loadTexture(loader, large ? nightLargeUrl : nightSmallUrl, {
-    onSettle: settle,
-    onLoad: (texture) => {
-      if (!keep(texture)) return;
-      earth.surfaceMaterial.uniforms.uNight.value = texture;
-      earth.surfaceMaterial.uniforms.uHasNight.value = 1;
-    },
-  });
-  loadTexture(loader, moonUrl, {
-    onSettle: settle,
-    onLoad: (texture) => {
-      if (keep(texture)) setBodyMap(earth.moon.material, texture);
-    },
-  });
-  const loadPlanetMaps = () => {
-    if (disposed) return;
-    for (const [id, urls] of Object.entries(PLANET_MAPS)) {
-      loadTexture(loader, large ? urls.large : urls.small, {
-        // Without its map a planet keeps its procedural surface.
-        onSettle: () => undefined,
-        onLoad: (texture) => {
-          if (!keep(texture)) return;
-          renderer.initTexture(texture);
-          solar.setMap(id, texture);
-        },
-      });
-    }
+  const wantsLargeMaps = settings.earthMap === 'large';
+  const setEarthMap = (name) => (texture) => {
+    earth.surfaceMaterial.uniforms[`u${name}`].value = texture;
+    earth.surfaceMaterial.uniforms[`uHas${name}`].value = 1;
   };
+  /** Bodies with a small and a large image. */
+  const MAPS = [
+    { small: earthSmallUrl, large: earthLargeUrl, apply: setEarthMap('Day'), isHome: true },
+    { small: nightSmallUrl, large: nightLargeUrl, apply: setEarthMap('Night'), isHome: true },
+    ...Object.entries(PLANET_MAPS).map(([id, urls]) => ({ ...urls, apply: (texture) => solar.setMap(id, texture), isHome: false })),
+  ];
+  const loadMap = ({ url, apply, replaces = null, onLoaded, onSettle = () => undefined }) =>
+    loadTexture(loader, url, {
+      // Without its map a body keeps its procedural surface.
+      onSettle,
+      onLoad: (texture) => {
+        if (!keep(texture)) return;
+        if (isPrepared) renderer.initTexture(texture);
+        apply(texture);
+        replaces?.dispose();
+        onLoaded?.(texture);
+      },
+    });
+
+  // Starting on the system, every body is small on screen: the small maps get it
+  // live sooner, and the large ones replace them once the device has kept up.
+  // Starting at home, the Earth fills the screen and the planets come later.
+  const smallMaps = new Map();
+  const loadFirst = (map, onSettle) => {
+    const isLarge = wantsLargeMaps && !startsOnMap;
+    loadMap({ url: isLarge ? map.large : map.small, apply: map.apply, onSettle, onLoaded: (texture) => !isLarge && smallMaps.set(map, texture) });
+  };
+  for (const map of MAPS.filter((entry) => startsOnMap || entry.isHome)) loadFirst(map, settle);
+  loadMap({ url: moonUrl, apply: (texture) => setBodyMap(earth.moon.material, texture), onSettle: settle });
+
+  function loadPlanetMaps() {
+    if (disposed || startsOnMap) return;
+    for (const map of MAPS.filter((entry) => !entry.isHome)) loadFirst(map);
+  }
+
+  let hasLargeMaps = false;
+  function loadLargeMaps() {
+    if (disposed || hasLargeMaps || !wantsLargeMaps) return;
+    hasLargeMaps = true;
+    for (const [map, texture] of smallMaps) loadMap({ url: map.large, apply: map.apply, replaces: texture });
+  }
+
   const loadBloom = async () => {
     try {
       const { createBloom } = await import('./scene/postfx.js');
@@ -903,6 +922,8 @@ const buildOrbitScene = (
   const compileHome = async () => {
     if (settings.bloom) await loadBloom();
     if (!disposed) await warmUp([], usesBloom());
+    // The planets are the first thing seen: the poster stays up until they are ready.
+    if (!disposed && startsOnMap) await preparePlanets();
   };
 
   resize();
@@ -927,7 +948,7 @@ const buildOrbitScene = (
   };
 
   const enterMap = () => {
-    if (view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
+    if (flight?.arrive === 'docked') return Promise.resolve();
     selectedId = null;
     const ready = Promise.race([preparePlanets(), new Promise((resolve) => window.setTimeout(resolve, MAP_WAIT_MS))]);
     const request = ++mapRequest;
@@ -951,6 +972,18 @@ const buildOrbitScene = (
     }
     selectedId = id;
     return flyTo('stop', STOP_MS);
+  };
+
+  /** The page's layout changed: what part of the canvas is free now. */
+  const setFrame = (next) => {
+    if (next.width > 0 && next.height > 0) free = next;
+  };
+
+  /** Stop drawing while something covers the whole scene. */
+  const setPaused = (isPaused) => {
+    paused = isPaused;
+    if (paused) stop();
+    else start();
   };
 
   const setLabelListener = (listener) => {
@@ -986,6 +1019,9 @@ const buildOrbitScene = (
     const height = Math.max(...ys) - top;
     return { x: left + width / 2, y: top + height / 2, width, height };
   };
+
+  /** Every stop's centre and radius as fractions of the canvas (the radius of its height). */
+  const getStopPoints = () => projectStops(1, 1).map(({ id, x, y, radius }) => ({ id, x, y, radius }));
 
   const dispose = () => {
     if (disposed) return;
@@ -1030,9 +1066,12 @@ const buildOrbitScene = (
     enterMap,
     exitMap,
     focusStop,
+    setFrame,
+    setPaused,
     setLabelListener,
     freeze,
     getScreenRect,
+    getStopPoints,
     dispose,
   };
 };

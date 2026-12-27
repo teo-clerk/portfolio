@@ -1,0 +1,506 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   The first screen (src/intro/SpaceDeck.jsx)
+
+   Back to front: still image → live canvas → scrim → planet names → page.
+   Two compositions, switched at the 23/20 aspect ratio the scene and the
+   poster <source> elements use:
+     landscape: name, system and planet strip on the left, terminal on the right
+     portrait:  name, system and planet strip on top, terminal underneath
+   `.deck-area` is the empty box the scene frames the system in.
+   ───────────────────────────────────────────────────────────────────────── */
+
+.deck {
+    --deck-space: #04060c;
+    --deck-text: #f2f5fa;
+    --deck-muted: #b4bed0;
+    --deck-line: rgba(255, 255, 255, 0.2);
+    --deck-glass: rgba(9, 13, 24, 0.62);
+    /* The accent is light enough to read as text; as a fill under white text it is darker. */
+    --deck-accent-fill: color-mix(in srgb, var(--accent-color) 72%, #000);
+    --deck-on-accent: #fff;
+    --deck-ease: cubic-bezier(0.22, 1, 0.36, 1);
+    --deck-gutter: clamp(0.75rem, 1.9vw, 1.75rem);
+
+    position: fixed;
+    inset: 0;
+    z-index: 50;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) clamp(28rem, 43vw, 58rem);
+    grid-template-rows: minmax(0, 1fr);
+    gap: var(--deck-gutter);
+    padding: var(--deck-gutter);
+    overflow: hidden;
+    background: var(--deck-space);
+    color: var(--deck-text);
+}
+
+/* Bright accents need dark ink on them. */
+[data-theme='green'] .deck,
+[data-theme='amber'] .deck {
+    --deck-accent-fill: var(--accent-color);
+    --deck-on-accent: #08080c;
+}
+
+/* ── Backdrop ─────────────────────────────────────────────────────────── */
+
+.deck-backdrop {
+    position: absolute;
+    inset: 0;
+    transform-origin: center;
+}
+
+.deck[data-docking] .deck-backdrop {
+    /* Only the still image's fly-in sets a transform; the live scene moves its camera. */
+    transition: transform 750ms cubic-bezier(0.6, 0, 0.9, 0.6);
+}
+
+.deck-poster,
+.deck-canvas {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* SpaceDeck.jsx places the planets' names with these same anchors. */
+.deck-poster {
+    object-fit: cover;
+    object-position: left center;
+    user-select: none;
+    -webkit-user-drag: none;
+}
+
+.deck-poster--orbit {
+    object-position: center;
+}
+
+.deck-canvas {
+    opacity: 0;
+    transition: opacity 700ms ease;
+    /* Drags turn the camera; the page never scrolls, so nothing is lost. */
+    touch-action: none;
+}
+
+.deck-canvas[data-live] {
+    opacity: 1;
+}
+
+/* Keeps the name readable over the Milky Way and the Sun's glow. */
+.deck-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(80% 48% at 0% 0%, rgba(4, 6, 12, 0.9) 0%, rgba(4, 6, 12, 0.72) 55%, rgba(4, 6, 12, 0) 100%);
+}
+
+/* ── The side with the system ─────────────────────────────────────────── */
+
+.deck-side {
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    gap: 0.9rem;
+    min-width: 0;
+    min-height: 0;
+    container: deck-side / inline-size;
+    /* The canvas behind takes clicks and drags; only the controls keep theirs. */
+    pointer-events: none;
+}
+
+.deck-side > *:not(.deck-area) {
+    pointer-events: auto;
+}
+
+.deck-head {
+    align-self: flex-start;
+    max-width: 46rem;
+}
+
+.deck-side .deck-head {
+    pointer-events: none;
+}
+
+.deck-actions > * {
+    pointer-events: auto;
+}
+
+.deck-head h1 {
+    margin: 0;
+    font-size: clamp(2.2rem, 1rem + 3vw, 4rem);
+    line-height: 1;
+    letter-spacing: -0.045em;
+}
+
+.deck-role {
+    max-width: 38rem;
+    margin-top: 0.7rem;
+    color: var(--deck-text);
+    font-size: clamp(0.9rem, 0.8rem + 0.25vw, 1.05rem);
+    line-height: 1.5;
+}
+
+.deck-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    margin-top: 1.1rem;
+}
+
+.deck-hint {
+    margin-top: 0.9rem;
+    color: var(--deck-muted);
+    font-size: 0.82rem;
+    line-height: 1.5;
+}
+
+.deck-area {
+    flex: 1;
+    min-height: 0;
+}
+
+/* ── Buttons ──────────────────────────────────────────────────────────── */
+
+.deck-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    padding: 0.5rem 1rem;
+    border: 1px solid var(--deck-line);
+    border-radius: 10px;
+    background: var(--deck-glass);
+    -webkit-backdrop-filter: blur(10px);
+    backdrop-filter: blur(10px);
+    color: var(--deck-text);
+    font: inherit;
+    font-size: 0.88rem;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: border-color 160ms ease, background-color 160ms ease, transform 160ms var(--deck-ease);
+}
+
+.deck-btn:hover {
+    border-color: rgba(255, 255, 255, 0.55);
+    background: rgba(30, 38, 58, 0.72);
+    color: var(--deck-text);
+}
+
+.deck-btn:active {
+    transform: scale(0.97);
+}
+
+.deck-btn--primary {
+    border-color: color-mix(in srgb, var(--accent-color) 70%, #fff);
+    background: var(--deck-accent-fill);
+    color: var(--deck-on-accent);
+}
+
+.deck-btn--primary:hover {
+    background: color-mix(in srgb, var(--deck-accent-fill) 86%, #fff);
+    color: var(--deck-on-accent);
+}
+
+.deck-btn[aria-pressed='true'] {
+    border-color: var(--tint);
+    background: color-mix(in srgb, var(--tint) 24%, rgba(9, 13, 24, 0.8));
+}
+
+.deck-btn--icon {
+    width: 44px;
+    padding: 0;
+    font-size: 1.3rem;
+}
+
+.deck-link {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding-inline: 0.4rem;
+    border: 0;
+    color: var(--deck-text);
+    font-size: 0.85rem;
+    text-decoration: underline;
+    text-decoration-color: rgba(255, 255, 255, 0.4);
+    text-underline-offset: 0.3em;
+}
+
+.deck-btn:focus-visible,
+.deck-link:focus-visible,
+.planet-stop:focus-visible,
+.featured a:focus-visible,
+.terminal-expand:focus-visible {
+    outline: 2px solid #fff;
+    outline-offset: 2px;
+}
+
+.when-narrow {
+    display: none;
+}
+
+/* Four buttons and the link on one line beside a laptop-sized terminal. */
+@container deck-side (max-width: 44rem) {
+    .deck-actions .deck-btn {
+        padding-inline: 0.75rem;
+        font-size: 0.82rem;
+    }
+
+    .deck-link {
+        font-size: 0.8rem;
+    }
+}
+
+/* ── Terminal ─────────────────────────────────────────────────────────── */
+
+.deck-terminal {
+    position: relative;
+    min-width: 0;
+    min-height: 0;
+}
+
+/* The title sat a fixed distance from the centre and ran into the lights on small phones. */
+.deck .terminal-title {
+    overflow: hidden;
+    padding-inline: 0.6rem;
+    text-overflow: ellipsis;
+    transform: none;
+    white-space: nowrap;
+}
+
+.deck .traffic-lights {
+    flex: none;
+}
+
+/* As tall as its button. */
+.deck .terminal-header {
+    height: 44px;
+}
+
+/* Beside the system the panel is narrower than a full screen; the text follows. */
+.deck:not([data-expanded]) .terminal-body,
+.deck:not([data-expanded]) .terminal-body input[type='text'] {
+    font-size: 1rem;
+}
+
+.terminal-expand {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 44px;
+    height: 44px;
+    margin-right: -12px;
+    border: 0;
+    border-radius: 10px;
+    background: none;
+    color: var(--deck-muted);
+    cursor: pointer;
+}
+
+.terminal-expand:hover {
+    color: var(--deck-text);
+}
+
+.terminal-expand svg {
+    width: 18px;
+    height: 18px;
+}
+
+/* Expanded, or during a game: the size the terminal had on its own. */
+.deck[data-expanded] .deck-terminal {
+    position: fixed;
+    inset: 0;
+    z-index: 5;
+    display: grid;
+    place-items: center;
+}
+
+.deck[data-expanded] .terminal-wrapper {
+    width: 70vw;
+    height: 90dvh;
+}
+
+.deck[data-expanded] .deck-side,
+.deck[data-expanded] .planet-labels {
+    visibility: hidden;
+}
+
+/* ── Orbit: after `exit` ──────────────────────────────────────────────── */
+
+.deck[data-docking] .deck-side,
+.deck[data-docking] .deck-scrim {
+    opacity: 0;
+    transition: opacity 320ms ease;
+}
+
+/* ── Portrait: system on top, terminal underneath ─────────────────────── */
+
+@media (max-aspect-ratio: 23/20) {
+    .deck {
+        --deck-gutter: 0.6rem;
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(0, 1fr) clamp(15rem, 45dvh, 40rem);
+        padding-bottom: max(var(--deck-gutter), env(safe-area-inset-bottom));
+    }
+
+    .deck[data-view='orbit'] {
+        grid-template-rows: minmax(0, 1fr);
+    }
+
+    /* The computer fills the upper half: name and buttons go below it, over the Earth. */
+    .deck[data-view='orbit'] .deck-side {
+        justify-content: flex-end;
+    }
+
+    .deck[data-view='orbit'] .deck-area {
+        display: none;
+    }
+
+    .deck-poster,
+    .deck-poster--orbit {
+        object-position: center top;
+    }
+
+    .deck-scrim {
+        background: linear-gradient(180deg, rgba(4, 6, 12, 0.88) 0%, rgba(4, 6, 12, 0.66) 11rem, rgba(4, 6, 12, 0) 16rem);
+    }
+
+    .deck[data-view='orbit'] .deck-scrim {
+        background: linear-gradient(0deg, rgba(4, 6, 12, 0.92) 0%, rgba(4, 6, 12, 0.8) 11rem, rgba(4, 6, 12, 0) 20rem);
+    }
+
+    .deck-side {
+        gap: 0.5rem;
+    }
+
+    .deck-head {
+        align-self: stretch;
+        max-width: none;
+        padding-top: 0.2rem;
+    }
+
+    .deck-head h1 {
+        font-size: clamp(1.5rem, 6.4vw, 2.8rem);
+    }
+
+    .deck-role {
+        max-width: none;
+        margin-top: 0.35rem;
+        font-size: clamp(0.76rem, 3.1vw, 1rem);
+        line-height: 1.4;
+    }
+
+    .deck-actions {
+        margin-top: 0.6rem;
+    }
+
+    .deck-hint {
+        display: none;
+    }
+
+    .deck:not([data-expanded]) .terminal-body {
+        font-size: 0.92rem;
+    }
+
+    /* iOS zooms the page into any smaller input. */
+    .deck .terminal-body input[type='text'] {
+        font-size: 16px !important;
+    }
+
+    .deck[data-expanded] .terminal-wrapper {
+        width: 95vw;
+        height: 85dvh;
+    }
+}
+
+@media (max-aspect-ratio: 23/20) and (max-width: 640px) {
+    .when-wide {
+        display: none;
+    }
+
+    .when-narrow {
+        display: inline;
+    }
+
+    .deck-actions {
+        display: grid;
+        grid-template-columns: repeat(4, minmax(0, 1fr));
+        gap: 0.4rem;
+    }
+
+    .deck-actions .deck-btn {
+        padding-inline: 0.2rem;
+        font-size: min(0.8rem, 3.3vw);
+    }
+
+    /* After `exit` there is a fifth way: back in. */
+    .deck[data-view='orbit'] .deck-actions .deck-btn--primary {
+        grid-column: 1 / -1;
+    }
+}
+
+/* Short screens give the room to the system and the terminal. */
+@media (max-aspect-ratio: 23/20) and (max-height: 740px) {
+    .deck-role {
+        display: none;
+    }
+
+    /* The planets start right under the buttons. */
+    .deck[data-view='system'] .deck-scrim {
+        background: linear-gradient(180deg, rgba(4, 6, 12, 0.88) 0%, rgba(4, 6, 12, 0.5) 6rem, rgba(4, 6, 12, 0) 7.5rem);
+    }
+}
+
+@media (min-aspect-ratio: 23/20) and (max-height: 760px) {
+    .deck-hint {
+        display: none;
+    }
+
+    .deck-head h1 {
+        font-size: clamp(1.5rem, 1rem + 2vw, 2.6rem);
+    }
+
+    .deck-actions {
+        margin-top: 0.7rem;
+    }
+}
+
+/* Phones on their side. */
+@media (min-aspect-ratio: 23/20) and (max-height: 520px) {
+    .deck {
+        grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    }
+
+    .deck-side {
+        gap: 0.4rem;
+    }
+
+    .deck-role,
+    .deck-actions .when-wide {
+        display: none;
+    }
+
+    .deck-actions .when-narrow {
+        display: inline;
+    }
+
+    .deck-actions {
+        flex-wrap: nowrap;
+        gap: 0.35rem;
+        margin-top: 0.4rem;
+    }
+
+    .deck-actions .deck-btn {
+        padding-inline: 0.55rem;
+        font-size: 0.74rem;
+    }
+}
+
+@media (pointer: coarse) {
+    .deck[data-expanded] .terminal-wrapper {
+        width: 98vw;
+        height: 92dvh;
+    }
+}

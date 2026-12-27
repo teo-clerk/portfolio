@@ -1,0 +1,405 @@
+/* ─────────────────────────────────────────────────────────────────────────
+   The planets' HTML: names on the planets (PlanetLabels.jsx), the strip with
+   one button per planet (PlanetStrip.jsx) and the card for the planet the
+   visitor is at (StopCard.jsx). Each planet's own colour arrives as --tint.
+   ───────────────────────────────────────────────────────────────────────── */
+
+/* ── Names on the planets ─────────────────────────────────────────────── */
+
+.planet-labels {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    pointer-events: none;
+}
+
+.planet-label {
+    --ring: 12px;
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 0;
+    height: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--deck-text);
+    font: inherit;
+    cursor: pointer;
+    pointer-events: auto;
+    transition: opacity 260ms ease;
+}
+
+.planet-label[data-visible='false'] {
+    opacity: 0;
+    pointer-events: none;
+}
+
+/* The ring marks a planet as something to press. */
+.planet-label-ring {
+    position: absolute;
+    left: calc(var(--ring) * -1 - 6px);
+    top: calc(var(--ring) * -1 - 6px);
+    width: calc(var(--ring) * 2 + 12px);
+    height: calc(var(--ring) * 2 + 12px);
+    border: 1px solid color-mix(in srgb, var(--tint) 45%, transparent);
+    border-radius: 50%;
+    transition: border-color 200ms ease, transform 300ms var(--deck-ease);
+}
+
+/* However small the planet, a finger can hit it. */
+.planet-label::before {
+    content: '';
+    position: absolute;
+    left: -22px;
+    top: -22px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
+}
+
+.planet-label-text {
+    position: absolute;
+    left: 0;
+    top: 0;
+    display: block;
+    transform: translate(calc(var(--dx, 0px) - 50%), calc(var(--dy, 0px) - 50%));
+    text-align: center;
+    white-space: nowrap;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.9);
+    transition: opacity 200ms ease;
+}
+
+/* A name that has to move to a free side glides there. */
+.planet-label[data-settled='true'] .planet-label-text {
+    transition: transform 420ms var(--deck-ease), opacity 200ms ease;
+}
+
+.planet-label-text strong,
+.planet-label-text span {
+    display: block;
+    line-height: 1.25;
+}
+
+.planet-label-text strong {
+    font-size: 0.9rem;
+}
+
+.planet-label-text span {
+    color: var(--deck-muted);
+    font-size: 0.72rem;
+}
+
+.planet-label[data-crowded='true'] .planet-label-text {
+    opacity: 0;
+}
+
+.planet-label:hover {
+    z-index: 1;
+}
+
+.planet-label:hover .planet-label-text,
+.planet-label[data-crowded='true']:hover .planet-label-text {
+    opacity: 1;
+}
+
+.planet-label:hover .planet-label-ring,
+.planet-label[data-selected] .planet-label-ring {
+    border-color: var(--tint);
+    transform: scale(1.14);
+}
+
+.planet-label:hover strong {
+    text-decoration: underline;
+    text-decoration-color: var(--tint);
+    text-underline-offset: 0.25em;
+}
+
+/* ── Strip: every planet, always on screen ────────────────────────────── */
+
+.planet-strip {
+    border: 1px solid var(--deck-line);
+    border-radius: 14px;
+    background: var(--deck-glass);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+}
+
+.planet-strip ol {
+    display: grid;
+    grid-template-columns: repeat(9, minmax(0, 1fr));
+    margin: 0;
+    padding: 0.3rem;
+    list-style: none;
+}
+
+.planet-stop {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 0.15rem;
+    width: 100%;
+    min-height: 48px;
+    padding: 0.35rem 0.2rem;
+    border: 1px solid transparent;
+    border-radius: 10px;
+    background: none;
+    color: var(--deck-text);
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+    transition: background-color 160ms ease, border-color 160ms ease;
+}
+
+.planet-stop:hover {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.planet-stop[aria-current='true'] {
+    border-color: color-mix(in srgb, var(--tint) 60%, transparent);
+    background: color-mix(in srgb, var(--tint) 18%, transparent);
+}
+
+.planet-stop-section {
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    white-space: nowrap;
+}
+
+.planet-stop-name {
+    color: var(--deck-muted);
+    font-size: 0.7rem;
+}
+
+.planet-stop-name::before {
+    content: '';
+    display: inline-block;
+    width: 0.5em;
+    height: 0.5em;
+    margin-right: 0.45em;
+    border-radius: 50%;
+    background: var(--tint);
+}
+
+/* Two rows, five planets and then four, once nine columns are too narrow for the names. */
+@container deck-side (max-width: 47rem) {
+    .planet-strip ol {
+        grid-template-columns: repeat(20, minmax(0, 1fr));
+        padding: 0.2rem;
+    }
+
+    .planet-strip li {
+        grid-column: span 4;
+    }
+
+    .planet-strip li:nth-child(n + 6) {
+        grid-column: span 5;
+    }
+
+    .planet-stop {
+        min-height: 44px;
+        gap: 0;
+        padding: 0.2rem 0;
+    }
+}
+
+@container deck-side (max-width: 26rem) {
+    .planet-stop-section {
+        font-size: min(0.76rem, 3vw);
+        letter-spacing: -0.06em;
+    }
+
+    .planet-stop-name {
+        font-size: min(0.68rem, 2.7vw);
+    }
+}
+
+/* ── Card for the current planet ──────────────────────────────────────── */
+
+.stop-card {
+    display: grid;
+    gap: 0.7rem;
+    animation: stopCardIn 420ms var(--deck-ease) both;
+}
+
+@keyframes stopCardIn {
+    from { opacity: 0; transform: translateY(12px); }
+    to { opacity: 1; transform: none; }
+}
+
+.stop-card-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1rem;
+}
+
+.stop-card-title {
+    display: grid;
+    margin-right: auto;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.9);
+}
+
+.stop-card-title strong {
+    font-size: 1.5rem;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+}
+
+.stop-card-title span {
+    color: var(--deck-muted);
+    font-size: 0.85rem;
+}
+
+.stop-card-sections,
+.stop-card-nav {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+}
+
+.featured {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0.6rem;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+}
+
+.featured a {
+    display: grid;
+    align-content: start;
+    height: 100%;
+    overflow: hidden;
+    border: 1px solid var(--deck-line);
+    border-radius: 12px;
+    background: rgba(9, 13, 24, 0.86);
+    color: var(--deck-text);
+    transition: border-color 160ms ease, transform 260ms var(--deck-ease);
+}
+
+.featured a:hover {
+    border-color: var(--tint);
+    transform: translateY(-3px);
+}
+
+.featured img {
+    display: block;
+    width: 100%;
+    height: auto;
+    aspect-ratio: 16 / 9;
+    object-fit: cover;
+}
+
+.featured strong {
+    padding: 0.6rem 0.75rem 0;
+    font-size: 0.92rem;
+}
+
+.featured-note {
+    color: var(--deck-muted);
+    font-size: 0.78rem;
+    line-height: 1.5;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95);
+}
+
+.featured-sentence {
+    padding: 0.25rem 0.75rem 0.75rem;
+    color: var(--deck-muted);
+    font-size: 0.74rem;
+    line-height: 1.5;
+}
+
+/* Not enough room for the sentence: the terminal has it. */
+@container deck-side (max-width: 47rem) {
+    .featured-note,
+    .featured-sentence {
+        display: none;
+    }
+
+    .featured strong {
+        padding-bottom: 0.6rem;
+    }
+}
+
+@media (max-height: 860px) {
+    .featured-note,
+    .featured-sentence {
+        display: none;
+    }
+
+    .featured strong {
+        padding-bottom: 0.6rem;
+    }
+}
+
+@media (max-aspect-ratio: 23/20) {
+    .planet-label-text strong {
+        font-size: 0.78rem;
+    }
+
+    .planet-label-text span {
+        display: none;
+    }
+
+    .stop-card {
+        gap: 0.4rem;
+    }
+
+    /* One row, so the planet keeps its room. The strip right below steps
+       between planets and shows which one this is. */
+    .stop-card-row {
+        flex-wrap: nowrap;
+        gap: 0.4rem;
+    }
+
+    .stop-card-step,
+    .stop-card-row:not([data-sections='1']) .stop-card-title {
+        display: none;
+    }
+
+    .stop-card-sections {
+        flex: 1;
+        flex-wrap: nowrap;
+    }
+
+    .stop-card .deck-btn {
+        padding-inline: 0.42rem;
+        font-size: min(0.78rem, 3.1vw);
+    }
+
+    .stop-card-title strong {
+        font-size: 1.15rem;
+    }
+
+    .stop-card-title span {
+        font-size: 0.74rem;
+    }
+
+    .featured {
+        gap: 0.35rem;
+    }
+
+    .featured img {
+        aspect-ratio: 5 / 2;
+    }
+
+    .featured strong {
+        padding: 0.3rem 0.4rem 0.35rem;
+        font-size: 0.74rem;
+        white-space: nowrap;
+    }
+}
+
+/* No room for pictures: the terminal lists the same projects. */
+@media (max-height: 640px) {
+    .featured {
+        display: none;
+    }
+
+    .stop-card-title span {
+        display: none;
+    }
+}
