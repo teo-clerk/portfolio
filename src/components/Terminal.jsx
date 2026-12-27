@@ -133,6 +133,9 @@ const DoomOverlay = ({ onExit }) => {
   );
 };
 
+/** The palette or a game is open. A focus call that was delayed must not reach behind it. */
+const isDialogOpen = () => Boolean(document.querySelector('[role="dialog"]'));
+
 const isEditable = (element) => Boolean(element?.closest?.('input, textarea, select, iframe, [contenteditable="true"]'));
 
 /**
@@ -203,7 +206,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
       // Never take the focus from a control outside the terminal, and on a
       // phone never open the keyboard over the answer someone tapped for.
       const isElsewhere = active && active !== document.body && !wrapperRef.current?.contains(active);
-      if (isElsewhere || (isTouchLike() && active !== inputRef.current)) return;
+      if (isDialogOpen() || isElsewhere || (isTouchLike() && active !== inputRef.current)) return;
       inputRef.current?.focus();
     }, 10);
   }, [historyRef, setIsTyping, inputRef]);
@@ -264,10 +267,14 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
     handleInputChange(event);
   };
 
+  const focusPrompt = useCallback(() => {
+    if (!isDialogOpen()) inputRef.current?.focus();
+  }, [inputRef]);
+
   const closePalette = useCallback(() => {
     setPaletteOpen(false);
-    setTimeout(() => inputRef.current?.focus(), 10);
-  }, [inputRef]);
+    setTimeout(focusPrompt, 10);
+  }, [focusPrompt]);
 
   // Upgrade generated `.command-highlight` spans into real keyboard-operable
   // controls. They are produced as raw HTML strings in dozens of places, so
@@ -345,18 +352,18 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
 
   const handleGameExit = useCallback(() => {
     setShowGame(false);
-    setTimeout(() => inputRef.current?.focus(), 10);
-  }, [setShowGame, inputRef]);
+    setTimeout(focusPrompt, 10);
+  }, [setShowGame, focusPrompt]);
 
   const handleSnakeExit = useCallback(() => {
     setShowSnake(false);
-    setTimeout(() => inputRef.current?.focus(), 10);
-  }, [setShowSnake, inputRef]);
+    setTimeout(focusPrompt, 10);
+  }, [setShowSnake, focusPrompt]);
 
   const handleDoomExit = useCallback(() => {
     setShowDoom(false);
-    setTimeout(() => inputRef.current?.focus(), 10);
-  }, [setShowDoom, inputRef]);
+    setTimeout(focusPrompt, 10);
+  }, [setShowDoom, focusPrompt]);
 
   return (
     <>

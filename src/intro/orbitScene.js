@@ -111,6 +111,14 @@ const STOP_MS = 2100;
 const MAP_WAIT_MS = 1200;
 /** Lets a frame through between two planets' shaders. */
 const WARM_UP_PAUSE_MS = 20;
+/**
+ * The longest wait for shaders to compile in the background. Now and then, on a
+ * cold start, Chrome never reports them as finished and three would poll for
+ * ever. Drawing finishes them in any case, at the cost of a short pause.
+ */
+const COMPILE_WAIT_MS = 4000;
+/** The wait once that has happened: the rest of the shaders will not report either. */
+const COMPILE_WAIT_AFTER_TIMEOUT_MS = 250;
 /** How far (radians) flights bow upwards on their way between planets. */
 const FLIGHT_ARC = 0.42;
 
@@ -591,6 +599,19 @@ const buildOrbitScene = (
     assessing = { startedAt: now, last: now, intervals: [] };
   }
 
+  let compileWaitMs = COMPILE_WAIT_MS;
+  const settledInTime = async (compiling) => {
+    let timer = 0;
+    const timeout = new Promise((resolve) => {
+      timer = window.setTimeout(() => {
+        compileWaitMs = COMPILE_WAIT_AFTER_TIMEOUT_MS;
+        resolve();
+      }, compileWaitMs);
+    });
+    await Promise.race([compiling, timeout]);
+    window.clearTimeout(timer);
+  };
+
   /**
    * Compile shaders for the way frames will be drawn, off the main thread
    * where the browser can, then draw them once out of sight: drivers put some
@@ -620,7 +641,7 @@ const buildOrbitScene = (
       });
       return result;
     };
-    await inScene(() => renderer.compileAsync(scene, camera));
+    await settledInTime(inScene(() => renderer.compileAsync(scene, camera)));
     if (disposed) return;
     inScene(() => renderer.render(scene, camera));
     // Without a target that went to the canvas: cover it before the browser shows it.

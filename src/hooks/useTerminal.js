@@ -189,7 +189,8 @@ export const useTerminal = ({ initialCommand = null, isInitialShortcut = false, 
             id: 'init', 
             content: art + welcomeMessage, 
             type: 'output', 
-            isAnimated: true 
+            // Entered through a button: its answer comes at once, so do not type above it.
+            isAnimated: !isInitialShortcut
         }]);
 
         const konamiCode = ['ArrowUp', 'ArrowUp', 'ArrowDown', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'ArrowLeft', 'ArrowRight', 'b', 'a'];
@@ -217,7 +218,7 @@ export const useTerminal = ({ initialCommand = null, isInitialShortcut = false, 
 
         window.addEventListener('keydown', handleKeyDownKonami);
         return () => window.removeEventListener('keydown', handleKeyDownKonami);
-    }, []);
+    }, [isInitialShortcut]);
 
     useEffect(() => {
         const body = terminalBodyRef.current;

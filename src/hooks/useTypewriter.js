@@ -87,6 +87,8 @@ export const useTypewriter = (htmlContent, onComplete) => {
 
         const typeNode = async (node, parent) => {
             if (isCancelled) return;
+            // Something newer is on screen: finish this line instead of growing above it.
+            if (!isNewestLine()) skipRef.current = true;
 
             if (skipRef.current) {
                 parent.appendChild(node.cloneNode(true));
