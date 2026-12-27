@@ -29,6 +29,7 @@ const SECTIONS = [
   ['experience', 'Experience'],
   ['projects', 'Projects'],
   ['floodfusion', 'FloodFusion in detail'],
+  ['terra-incerta', 'Terra Incerta in detail'],
   ['skills', 'Skills'],
   ['publications', 'Publications'],
   ['certifications', 'Certifications'],
@@ -42,8 +43,7 @@ const SECTION_KEYS = new Set(SECTIONS.map(([key]) => key));
 /**
  * A clickable terminal command means nothing on a static page. When it names a
  * section that exists here, turn it into an in-page link; otherwise keep just
- * the text. The markup cleaner itself lives in src/utils/sectionHtml.js, shared
- * with the landing's solar-system map.
+ * the text. The markup cleaner itself lives in src/utils/sectionHtml.js.
  */
 const commandToLink = (cmd, label) =>
   SECTION_KEYS.has(cmd) ? `<a href="#${cmd}-heading">${label}</a>` : label;

@@ -20,6 +20,7 @@ const fromCvData = (name, description, aliases = []) => ({
 export const contentCommands = [
   fromCvData('about', 'Professional summary'),
   fromCvData('floodfusion', 'Featured project: flood maps from radar', ['flood']),
+  fromCvData('terra-incerta', 'Live Earth observatory on the web', ['terra', 'terraincerta', 'terra incerta']),
   fromCvData('education', 'Academic background'),
   fromCvData('experience', 'Work history'),
   fromCvData('projects', 'Initiatives &amp; Projects'),

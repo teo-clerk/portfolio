@@ -8,7 +8,7 @@ Trilingual campus-club founder who mentored at <strong>MIT-affiliated hackathons
     'floodfusion': `
 <span class="section-title">FEATURED PROJECT — FLOODFUSION</span>
 <span class="list-item"><strong>FloodFusion</strong> — calibrated flood maps from Sentinel-1 radar, with optional Sentinel-2 (Aug 2026 – Present)
-   <br>&nbsp;&nbsp;<a href="https://github.com/teo-clerk/floodfusion" target="_blank" rel="noopener noreferrer">Repository</a> · <a href="https://github.com/teo-clerk/floodfusion/releases/tag/v1.3.0" target="_blank" rel="noopener noreferrer">release v1.3.0 (MIT)</a> · <a href="https://doi.org/10.31223/X5FZ4M" target="_blank" rel="noopener noreferrer">15-page preprint (EarthArXiv)</a> · <a href="https://teo-clerk.github.io/floodfusion/arena.html" target="_blank" rel="noopener noreferrer">Arena</a>
+   <br>&nbsp;&nbsp;<a href="https://github.com/teo-clerk/floodfusion" target="_blank" rel="noopener noreferrer">Repository</a> · <a href="https://github.com/teo-clerk/floodfusion/releases/tag/v1.3.0" target="_blank" rel="noopener noreferrer">release v1.3.0 (MIT)</a> · <a href="https://doi.org/10.31223/X5FZ4M" target="_blank" rel="noopener noreferrer">15-page preprint (EarthArXiv)</a> · <span class="command-highlight" data-cmd="publications">paper submitted to IGARSS 2027</span> · <a href="https://teo-clerk.github.io/floodfusion/arena.html" target="_blank" rel="noopener noreferrer">Arena</a>
    <br>&nbsp;&nbsp;Stack: Python, PyTorch, TerraTorch, pystac, rasterio, xarray, Docker.</span>
 
 <span class="list-item"><strong>Problem.</strong> Flood maps an emergency duty officer can act on: calibrated, with a mask for where not to trust them, using Sentinel-2 only where the sky is clear.</span>
@@ -30,6 +30,22 @@ Trilingual campus-club founder who mentored at <strong>MIT-affiliated hackathons
 <span class="list-item"><strong>What failed.</strong> A +0.265 IoU benchmark gain (Sen1Floods11, 0.608 vs 0.343) did not carry over to independent Copernicus maps; v1.1's win over TerraMind was a training bug, withdrawn in a <strong>published erratum</strong>; partly cloudy scenes still score lower with optical than without (0.254 vs 0.307); fine-tuning on Copernicus EMS labels made the model worse (−0.041 IoU), so v1.3 keeps the v1.2 model.</span>
 
 <span class="list-item"><strong>How it was built.</strong> With AI coding agents under my scientific direction; every paper number traces to a report.</span>
+`,
+    'terra-incerta': `
+<span class="section-title">TERRA INCERTA</span>
+<span class="list-item"><strong>Terra Incerta</strong> — a live web globe of what watches the Earth (Nov 2026 – Present)
+   <br>&nbsp;&nbsp;<a href="https://teo-clerk.github.io/terra-incerta/" target="_blank" rel="noopener noreferrer">Open the globe</a> · <a href="https://github.com/teo-clerk/terra-incerta" target="_blank" rel="noopener noreferrer">Repository (MIT)</a>
+   <br>&nbsp;&nbsp;Stack: TypeScript, React 19, Vite, CesiumJS, Python, GitHub Actions.</span>
+
+<span class="list-item"><strong>What it shows.</strong> The Sentinel fleet, live events, science layers and 10 m Sentinel-2 pictures. Every item states its <strong>date, source, licence and error</strong>.</span>
+
+<span class="list-item"><strong>Orbits.</strong> Computed in the browser and checked to 20 m against a reference Python package. A satellite's strip is withdrawn once its orbit data are 21.1 days old, a limit measured against ESA's precise orbits of Sentinel-1C and 1D.</span>
+
+<span class="list-item"><strong>Pictures.</strong> Its own cloud-optimised GeoTIFF reader streams the newest clear Sentinel-2 scene of a place from the public AWS archive.</span>
+
+<span class="list-item"><strong>Tests</strong> (25 Dec 2026). 1,193 web unit tests, 689 Python tests (91 % coverage) and 217 browser tests.</span>
+
+<span class="list-item"><strong>Limits.</strong> Not affiliated with ESA. Its Embedding Arena runs on a synthetic world, so those scores say nothing about the real Earth. Several features are ported from God's Eye View (MIT, Bilawal Sidhu) and credited in the repository. AI coding agents wrote most of the code under my direction.</span>
 `,
     'education': `
 <span class="section-title">EDUCATION</span>
@@ -77,8 +93,12 @@ Trilingual campus-club founder who mentored at <strong>MIT-affiliated hackathons
 <span class="list-item"><strong>FloodFusion</strong> — calibrated flood maps from Sentinel-1 radar, with optional Sentinel-2 (Aug 2026 – Present) — <a href="https://github.com/teo-clerk/floodfusion" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/floodfusion</a>
    <br>&nbsp;&nbsp;• Radar physics (speckle filter, terrain masks) plus a SAR–optical model; output as Copernicus GFM-style COG layers and a STAC item.
    <br>&nbsp;&nbsp;• On the 34 Copernicus EMS floods the operational Copernicus GFM covers: <strong>0.419 vs 0.321 IoU</strong> (+0.098, better on 25 of 34). Descriptive result; a pre-registered blind test is running.
-   <br>&nbsp;&nbsp;• <strong>1,240 tests</strong>, two published errata; <strong>v1.3.0</strong> public under the MIT licence with a 15-page preprint on EarthArXiv.
+   <br>&nbsp;&nbsp;• <strong>1,240 tests</strong>, two published errata; <strong>v1.3.0</strong> public under the MIT licence with a 15-page preprint on EarthArXiv and a paper <strong>submitted to IGARSS 2027</strong>.
    <br>&nbsp;&nbsp;• Stack: Python, PyTorch, TerraTorch, pystac, rasterio, xarray, Docker. Method, results and what failed: <span class="command-highlight" data-cmd="floodfusion">floodfusion</span></span>
+
+<span class="list-item"><strong>Terra Incerta</strong> — a live web globe of what watches the Earth (Nov 2026 – Present) — <a href="https://teo-clerk.github.io/terra-incerta/" target="_blank" rel="noopener noreferrer">teo-clerk.github.io/terra-incerta</a>
+   <br>&nbsp;&nbsp;• The Sentinel fleet, live events and 10 m Sentinel-2 pictures, where every item states its date, source, licence and error.
+   <br>&nbsp;&nbsp;• MIT licence. Stack: TypeScript, React 19, CesiumJS, Python. How it is checked and where it stops: <span class="command-highlight" data-cmd="terra-incerta">terra-incerta</span></span>
 
 <span class="list-item"><strong>MDlearn</strong> — turns class files or a topic into compiler-checked, spaced-repetition courses (Oct 2026 – Present) — <a href="https://github.com/MD-Learn/MD-Learn" target="_blank" rel="noopener noreferrer">github.com/MD-Learn/MD-Learn</a>
    <br>&nbsp;&nbsp;• Add PDFs, slides, code or just a topic: an AI writes courses with worked examples and exercises, a strict Markdown compiler checks them, and FSRS spaced repetition schedules review. Local-first: no account, no analytics.
@@ -109,7 +129,7 @@ Trilingual campus-club founder who mentored at <strong>MIT-affiliated hackathons
 
 <span class="list-item"><strong>Interactive Terminal Portfolio</strong> — <a href="https://github.com/teo-clerk/portfolio" target="_blank" rel="noopener noreferrer">github.com/teo-clerk/portfolio</a>
    <br>&nbsp;&nbsp;• The very site you're exploring right now.
-   <br>&nbsp;&nbsp;• Built with <strong>React 19</strong>: a <strong>Three.js</strong> solar system as the front door (lazy-loaded, on phones and desktops), hand-written <strong>WebGL2 GLSL shaders</strong> behind the terminal, glassmorphism UI.
+   <br>&nbsp;&nbsp;• Built with <strong>React 19</strong>: a <strong>Three.js</strong> solar system beside a working terminal (lazy-loaded, on phones and desktops), with hand-written <strong>GLSL shaders</strong> for the planets.
    <br>&nbsp;&nbsp;• Features: streaming AI assistant, typewriter animations, mini-games, hidden easter eggs, theme switching.</span>
 
 <span class="list-item"><strong>H-Altura Club</strong> (Founder &amp; Coordinator) @ H-FARM Campus (2025 – Present) — <a href="https://www.instagram.com/haltura.club/" target="_blank" rel="noopener noreferrer">@haltura.club</a>
@@ -142,6 +162,8 @@ Trilingual campus-club founder who mentored at <strong>MIT-affiliated hackathons
 `,
     'publications': `
 <span class="section-title">PUBLICATIONS</span>
+<span class="list-item"><strong>How Close Is Sentinel-1 Flood Mapping to Its Copernicus Reference?</strong> — T. Clerici Jurado, 4-page paper <strong>submitted to IGARSS 2027</strong> (Reykjavik, July 2027). Under review, not accepted yet.
+   <br>&nbsp;&nbsp;• What limits the agreement between flood maps from radar and the maps of the Copernicus Emergency Management Service.</span>
 <span class="list-item"><strong>Labels, Thresholds and the Reference Itself: Evaluating Sentinel-1 Flood Segmentation Against Copernicus EMS Maps, with a Preregistered Blind Test</strong> — T. Clerici Jurado, EarthArXiv preprint, 15 pp., Nov 2026 (not peer reviewed) — <a href="https://doi.org/10.31223/X5FZ4M" target="_blank" rel="noopener noreferrer">doi:10.31223/X5FZ4M</a>
    <br>&nbsp;&nbsp;• The FloodFusion paper: how far benchmark scores carry over to operational flood maps, and what limits them there.</span>
 `,
