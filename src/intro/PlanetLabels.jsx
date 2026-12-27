@@ -41,6 +41,7 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, registerLabels, isLive, getSt
   // sixty times a second. Text sizes and free space only change with the
   // layout or the font, so the per-frame work never reads layout.
   useEffect(() => {
+    const nodes = labelRefs.current;
     const sizes = new Map();
     let bounds = { left: 0, right: 0, top: 0, bottom: 0 };
     let slots = new Map();
@@ -96,6 +97,8 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, registerLabels, isLive, getSt
       observer.disconnect();
       document.fonts?.removeEventListener?.('loadingdone', measure);
       if (isLive) registerLabels(null);
+      // Names placed on the still image must not stay behind over the live scene.
+      for (const node of nodes.values()) node.dataset.visible = 'false';
     };
   }, [areaRef, registerLabels, isLive, getStillPointsRef]);
 

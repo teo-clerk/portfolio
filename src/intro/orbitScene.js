@@ -315,7 +315,7 @@ const buildOrbitScene = (
   const parallax = new Vector2();
   const drag = { yaw: 0, pitch: 0, active: false, moved: false, startX: 0, startY: 0, lastX: 0, lastY: 0, id: null };
   const raycaster = new Raycaster();
-  const textures = [];
+  let textures = [];
 
   // ── Poses ────────────────────────────────────────────────────────────────
   /** Home shot for the current aspect ratio, in the rig's (moving) frame. */
@@ -880,7 +880,10 @@ const buildOrbitScene = (
         if (!keep(texture)) return;
         if (isPrepared) renderer.initTexture(texture);
         apply(texture);
-        replaces?.dispose();
+        if (replaces) {
+          textures = textures.filter((entry) => entry !== replaces);
+          replaces.dispose();
+        }
         onLoaded?.(texture);
       },
     });
@@ -903,9 +906,11 @@ const buildOrbitScene = (
 
   let hasLargeMaps = false;
   function loadLargeMaps() {
-    if (disposed || hasLargeMaps || !wantsLargeMaps) return;
+    // `settings` is what the device runs on now, which may be lower than what it started with.
+    if (disposed || hasLargeMaps || settings.earthMap !== 'large') return;
     hasLargeMaps = true;
     for (const [map, texture] of smallMaps) loadMap({ url: map.large, apply: map.apply, replaces: texture });
+    smallMaps.clear();
   }
 
   const loadBloom = async () => {
@@ -948,7 +953,6 @@ const buildOrbitScene = (
   };
 
   const enterMap = () => {
-    if (flight?.arrive === 'docked') return Promise.resolve();
     selectedId = null;
     const ready = Promise.race([preparePlanets(), new Promise((resolve) => window.setTimeout(resolve, MAP_WAIT_MS))]);
     const request = ++mapRequest;
@@ -958,14 +962,13 @@ const buildOrbitScene = (
 
   const exitMap = () => {
     mapRequest += 1;
-    if (view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
+    if (view === 'home' && !flight) return Promise.resolve();
     selectedId = null;
     return flyTo('home', MAP_TO_HOME_MS);
   };
 
   const focusStop = (id) => {
     mapRequest += 1;
-    if (view === 'docked' || flight?.arrive === 'docked') return Promise.resolve();
     if (id === null || !findStop(id)) {
       selectedId = null;
       return flyTo('map', STOP_MS);

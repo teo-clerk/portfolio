@@ -49,6 +49,9 @@ OutputLine.displayName = 'OutputLine';
 const IDLE_HINT_MS = 8000;
 const HINT_SEEN_KEY = 'hintSeen';
 
+/** The first line in the history (see useTerminal). */
+const WELCOME_ID = 'init';
+
 /** Tilt of the panel while it shares the screen. */
 const DOCKED_TILT_DEG = 1.5;
 
@@ -140,10 +143,14 @@ const isEditable = (element) => Boolean(element?.closest?.('input, textarea, sel
  *   onOverlayChange?: (isActive: boolean) => void,
  *   onCommand?: (name: string) => void,
  *   initialCommand?: string | null,
+ *   isInitialShortcut?: boolean,
+ *   shouldFocus?: boolean,
  *   onUndock?: () => void,
  * }} props `ref.run` runs a command chosen outside the terminal (a planet, a button).
+ *   `isInitialShortcut`: `initialCommand` came from a button, not from a link.
+ *   `shouldFocus`: take the focus on mount. Not on the first screen: Tab starts at the top there, and typing reaches the prompt anyway.
  */
-const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, onCommand, initialCommand = null, onUndock }) => {
+const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, onCommand, initialCommand = null, isInitialShortcut = false, shouldFocus = false, onUndock }) => {
   const {
     history,
     inputVal,
@@ -163,7 +170,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
     setShowDoom,
     showSnake,
     setShowSnake,
-  } = useTerminal({ initialCommand, onUndock, onCommand });
+  } = useTerminal({ initialCommand, isInitialShortcut, onUndock, onCommand });
 
   useImperativeHandle(ref, () => ({ run: requestCommand }));
 
@@ -189,6 +196,8 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
     const lines = historyRef.current;
     if (lines[lines.length - 1]?.id !== id) return;
     setIsTyping(false);
+    // The welcome text arrives by itself, so it must not take the focus: Tab starts at the top of the page.
+    if (id === WELCOME_ID) return;
     setTimeout(() => {
       const active = document.activeElement;
       // Never take the focus from a control outside the terminal, and on a
@@ -444,7 +453,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
                 autoCorrect="off"
                 enterKeyHint="go"
                 spellCheck="false"
-                autoFocus
+                autoFocus={shouldFocus}
               />
             </div>
           </div>

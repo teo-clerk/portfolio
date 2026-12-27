@@ -68,7 +68,8 @@ const monitorFontReady = () => {
 const resolved = () => Promise.resolve();
 
 /**
- * Owns the live Three.js scene behind the page. It starts on the solar system.
+ * Owns the live Three.js scene behind the page. It starts on whatever `startView`
+ * is by the time the code has loaded.
  *
  * The scene module (and `three` with it) is fetched with a dynamic import after
  * the first paint, and only when `isEnabled` is true, so reduced-motion and
@@ -83,6 +84,7 @@ const resolved = () => Promise.resolve();
  *   canvasRef: { current: HTMLCanvasElement | null },
  *   isEnabled: boolean,
  *   quality: 'high' | 'lite',
+ *   startView: 'home' | 'map',
  *   onActivate: (target: 'workstation' | 'satellite') => void,
  *   onStopSelect: (id: string) => void,
  * }} options `onActivate` fires when the visitor clicks the workstation or the
@@ -107,7 +109,7 @@ const resolved = () => Promise.resolve();
  *   on the poster before it was ready), so no context is created just to be
  *   torn down a moment later.
  */
-export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onStopSelect }) => {
+export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActivate, onStopSelect }) => {
   const [isLive, setIsLive] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const sceneRef = useRef(null);
@@ -115,6 +117,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
   const frameRef = useRef(undefined);
   const isPausedRef = useRef(false);
   const qualityRef = useLatestRef(quality);
+  const startViewRef = useLatestRef(startView);
   const onActivateRef = useLatestRef(onActivate);
   const onStopSelectRef = useLatestRef(onStopSelect);
 
@@ -138,7 +141,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
 
         sceneRef.current = createOrbitScene(canvas, {
           quality: qualityRef.current,
-          startView: 'map',
+          startView: startViewRef.current,
           frame: frameRef.current,
           onReady: () => {
             if (!cancelled && !isAbandonedRef.current) setIsLive(true);
@@ -169,7 +172,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, onActivate, onSto
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
-  }, [isEnabled, canvasRef, qualityRef, onActivateRef, onStopSelectRef, abandon]);
+  }, [isEnabled, canvasRef, qualityRef, startViewRef, onActivateRef, onStopSelectRef, abandon]);
 
   const dock = useCallback(() => sceneRef.current?.dock() ?? null, []);
   const getDockMs = useCallback(() => sceneRef.current?.getDockMs() ?? null, []);

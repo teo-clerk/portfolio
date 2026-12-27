@@ -77,6 +77,7 @@ const applyTheme = (name) => {
 /**
  * @param {{
  *   initialCommand?: string | null,
+ *   isInitialShortcut?: boolean,
  *   onUndock?: () => void,
  *   onCommand?: (name: string) => void,
  * }} [options]
@@ -85,7 +86,7 @@ const applyTheme = (name) => {
  *   to leave the terminal. `onCommand` reports the registry name of every
  *   command that runs, so the scene can fly to the matching planet.
  */
-export const useTerminal = ({ initialCommand = null, onUndock, onCommand } = {}) => {
+export const useTerminal = ({ initialCommand = null, isInitialShortcut = false, onUndock, onCommand } = {}) => {
     const [history, setHistory] = useState([]);
     const [inputVal, setInputVal] = useState('');
     const [commandHistory, setCommandHistory] = useState([]);
@@ -106,13 +107,14 @@ export const useTerminal = ({ initialCommand = null, onUndock, onCommand } = {})
     // untrusted: resolveDeepLink only lets through commands that print CV
     // content (plus help/tour/recruiter). Anything else is ignored.
     const [tourQueue, setTourQueue] = useState(() => {
-        const arrivalCommand = resolveDeepLink(initialCommand);
+        const arrivalCommand = isInitialShortcut ? null : resolveDeepLink(initialCommand);
         return arrivalCommand ? [arrivalCommand] : [];
     });
     
     // A command chosen outside the terminal (a planet, a button) while another
     // line was still being typed: it runs as soon as that line is finished.
-    const [pendingRequest, setPendingRequest] = useState(null);
+    /** A command from a button, waiting for the current output to finish. */
+    const [pendingRequest, setPendingRequest] = useState(() => (isInitialShortcut ? resolveDeepLink(initialCommand) : null));
     // The line the next scroll should put at the top, instead of the end.
     const scrollAnchorRef = useRef(null);
 
@@ -350,6 +352,7 @@ export const useTerminal = ({ initialCommand = null, onUndock, onCommand } = {})
     /** Run a command chosen outside the terminal. The latest choice wins, and it ends a running tour. */
     const requestCommand = (cmd) => {
         setTourQueue([]);
+        setPendingRequest(null);
         if (!isTyping) {
             runCommand(cmd, { isShortcut: true });
             return;

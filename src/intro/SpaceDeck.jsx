@@ -52,7 +52,8 @@ const isPortraitScreen = () => window.matchMedia(PORTRAIT_MEDIA).matches;
 const SpaceDeck = ({ mode, quality, initialCommand }) => {
   /** @type {['system' | 'orbit', Function]} */
   const [view, setView] = useState('system');
-  const [arrivalCommand, setArrivalCommand] = useState(initialCommand);
+  /** What the terminal does when it mounts: first from the link, later from the way it was entered. */
+  const [arrival, setArrival] = useState({ command: initialCommand, isShortcut: false, shouldFocus: false });
   const [stopId, setStopId] = useState(null);
   const [section, setSection] = useState(null);
   const [isDocking, setIsDocking] = useState(false);
@@ -66,16 +67,18 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
   const terminalRef = useRef(null);
   const enterRef = useRef(null);
   const timerRef = useRef(0);
+  const isDockingRef = useRef(false);
 
   const scene = useOrbitScene({
     canvasRef,
     isEnabled: mode === 'scene',
     quality,
+    startView: view === 'orbit' ? 'home' : 'map',
     // FloodFusion is built on Sentinel-1 radar: the satellite opens it.
     onActivate: (target) => dock(target === 'satellite' ? 'floodfusion' : null),
     onStopSelect: (id) => selectStop(id),
   });
-  const { isLive, focusStop, setFrame, setPaused } = scene;
+  const { isLive, exitMap, focusStop, setFrame, setPaused } = scene;
 
   const isOrbit = view === 'orbit';
   // A game or a full-screen effect gets the room it had before the planets moved in.
@@ -93,12 +96,15 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
 
   function selectStop(id) {
     if (isDocking) return;
-    const stop = findStop(id);
-    flyTo(id);
-    run(stopCommand(stop));
+    const command = stopCommand(findStop(id));
+    // From the orbit view the way there is through the monitor; the command then flies on to the planet.
+    if (!isOrbit) flyTo(id);
+    run(command);
   }
 
   function showSystem() {
+    // The card is about to go: hand its focus to the planet's button in the strip.
+    if (document.activeElement?.closest('.stop-card')) document.querySelector('.planet-stop[aria-current="true"]')?.focus();
     setSection(null);
     flyTo(null);
   }
@@ -128,13 +134,17 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
   }
 
   function dock(command = null) {
-    if (!isOrbit || isDocking) return;
+    if (!isOrbit || isDockingRef.current) return;
+    isDockingRef.current = true;
+    window.clearTimeout(timerRef.current);
     let isFinished = false;
     const finish = () => {
       if (isFinished) return;
       isFinished = true;
+      isDockingRef.current = false;
       window.clearTimeout(timerRef.current);
-      setArrivalCommand(command);
+      // With a mouse and no command, the visitor came to type.
+      setArrival({ command, isShortcut: true, shouldFocus: command === null && window.matchMedia('(pointer: fine)').matches });
       setIsDocking(false);
       setPosterZoom(null);
       setView('system');
@@ -196,12 +206,14 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
     return () => observer.disconnect();
   }, [setFrame]);
 
-  // A planet chosen before the scene was ready: fly there now that it is.
+  // A planet chosen, or the terminal left, before the scene was ready: catch up now that it is.
   const stopIdRef = useLatestRef(stopId);
   const isOrbitRef = useLatestRef(isOrbit);
   useEffect(() => {
-    if (isLive && stopIdRef.current && !isOrbitRef.current) focusStop(stopIdRef.current);
-  }, [isLive, focusStop, stopIdRef, isOrbitRef]);
+    if (!isLive) return;
+    if (isOrbitRef.current) exitMap();
+    else if (stopIdRef.current) focusStop(stopIdRef.current);
+  }, [isLive, exitMap, focusStop, stopIdRef, isOrbitRef]);
 
   // Nothing to draw while a game or a full-screen effect is up.
   useEffect(() => setPaused(hasOverlay), [hasOverlay, setPaused]);
@@ -316,7 +328,7 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
         <div className="deck-area" ref={areaRef} />
 
         {!isOrbit && stopId && (
-          <StopCard key={stopId} stopId={stopId} section={section} onSelect={selectStop} onRun={run} onClose={showSystem} />
+          <StopCard stopId={stopId} section={section} onSelect={selectStop} onRun={run} onClose={showSystem} />
         )}
         {!isOrbit && <PlanetStrip stopId={stopId} onSelect={selectStop} />}
       </div>
@@ -325,7 +337,9 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
         <div className="deck-terminal">
           <Terminal
             ref={terminalRef}
-            initialCommand={arrivalCommand}
+            initialCommand={arrival.command}
+            isInitialShortcut={arrival.isShortcut}
+            shouldFocus={arrival.shouldFocus}
             onCommand={handleCommand}
             onUndock={undock}
             onOverlayChange={setHasOverlay}

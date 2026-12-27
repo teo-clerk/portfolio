@@ -47,8 +47,12 @@ export const useTypewriter = (htmlContent, onComplete) => {
         let scrollQueued = false;
         let scrollRaf = 0;
 
+        // Only the newest line moves the view: a planet picked while the welcome
+        // text is still typing prints below it and has its own place to show.
+        const isNewestLine = () => !container.closest('.output-line')?.nextElementSibling?.matches('.output-line');
+
         const queueScroll = () => {
-            if (scrollQueued) return;
+            if (scrollQueued || !isNewestLine()) return;
             scrollQueued = true;
             scrollRaf = requestAnimationFrame(() => {
                 scrollQueued = false;
