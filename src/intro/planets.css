@@ -223,6 +223,22 @@
     animation: stopCardIn 420ms var(--deck-ease) both;
 }
 
+/* The Sun can stand right behind the text (it does at the Earth). */
+.stop-card {
+    position: relative;
+    isolation: isolate;
+}
+
+.stop-card::before {
+    content: '';
+    position: absolute;
+    inset: auto -0.6rem 0;
+    z-index: -1;
+    height: min(100%, 7.5rem);
+    background: linear-gradient(0deg, rgba(4, 6, 12, 0.92) 55%, rgba(4, 6, 12, 0));
+    pointer-events: none;
+}
+
 @keyframes stopCardIn {
     from { opacity: 0; transform: translateY(12px); }
     to { opacity: 1; transform: none; }
