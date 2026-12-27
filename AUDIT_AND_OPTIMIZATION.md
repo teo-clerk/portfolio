@@ -1219,3 +1219,26 @@ through headless Chromium with ANGLE), not only in software:
 **Not verified:** real phones (iOS Safari in particular), desktop Safari and
 Firefox, and Core Web Vitals in the field. Lighthouse was not run. The
 frame-time check is the safety net for hardware nobody here has tested.
+
+# Addendum — Solar system and terminal on one screen, 2026-12-27
+
+The landing and the terminal were two screens; now the first screen has both.
+The structure is described in `CLAUDE.md` ("Solar system and terminal").
+
+**Checked on this branch (headless Chromium, Intel Arc GPU, production build):**
+
+- Commands: all 102 names and 10 pattern commands of `main` are still there,
+  plus `terra-incerta` and its aliases. `scripts/parity-check.mjs` passes 140
+  of 140 checks; outputs that differ from `main` are the edited CV sections and
+  the random ones.
+- 60 fps in the overview, in flight and at a planet: 1600×1000, 412×915, and
+  412×915 with the CPU throttled 4×. The scene is live 1.8 to 2.7 s after
+  navigation (local server, no network throttling).
+- Summary, projects and contact are each one click away.
+- Without WebGL the planets in the still image are clickable.
+
+**Not verified:** real phones, Safari, Firefox, integrated GPUs older than the
+one above, and Core Web Vitals in the field. Lighthouse was not run.
+
+**No longer used, kept until the owner decides:** `FloatingLines.jsx`,
+`CssFallback.jsx`, `public/bg-hero*`, `orbit-poster-*.avif`.
