@@ -33,9 +33,21 @@ const LABEL_ORDER = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'sat
  * }} props `areaRef` is the free part of the screen; names stay inside it.
  *   `getStillPoints` says where the planets are in the still image, in pixels.
  */
-const PlanetLabels = ({ areaRef, stopId, onSelect, registerLabels, isLive, getStillPoints }) => {
+const PlanetLabels = ({ areaRef, stopId, onSelect, onHover, registerHover, registerLabels, isLive, getStillPoints }) => {
   const labelRefs = useRef(new Map());
   const getStillPointsRef = useLatestRef(getStillPoints);
+
+  useEffect(() => {
+    if (!registerHover) return undefined;
+    const applyHover = (hoveredId) => {
+      for (const [id, node] of labelRefs.current) {
+        if (id === hoveredId) node.dataset.hovered = 'true';
+        else delete node.dataset.hovered;
+      }
+    };
+    registerHover(applyHover);
+    return () => registerHover(null);
+  }, [registerHover]);
 
   // Positions are written straight to the DOM, so React does not re-render
   // sixty times a second. Text sizes and free space only change with the
@@ -118,6 +130,8 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, registerLabels, isLive, getSt
           data-selected={stop.id === stopId ? 'true' : undefined}
           style={{ '--tint': stop.color }}
           onClick={() => onSelect(stop.id)}
+          onPointerEnter={() => onHover?.(stop.id)}
+          onPointerLeave={() => onHover?.(null)}
         >
           <span className="planet-label-ring" />
           <span className="planet-label-text">

@@ -109,7 +109,7 @@ const resolved = () => Promise.resolve();
  *   on the poster before it was ready), so no context is created just to be
  *   torn down a moment later.
  */
-export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActivate, onStopSelect }) => {
+export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActivate, onStopSelect, onStopHover }) => {
   const [isLive, setIsLive] = useState(false);
   const [hasFailed, setHasFailed] = useState(false);
   const sceneRef = useRef(null);
@@ -120,6 +120,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActi
   const startViewRef = useLatestRef(startView);
   const onActivateRef = useLatestRef(onActivate);
   const onStopSelectRef = useLatestRef(onStopSelect);
+  const onStopHoverRef = useLatestRef(onStopHover);
 
   const abandon = useCallback(() => {
     isAbandonedRef.current = true;
@@ -148,6 +149,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActi
           },
           onActivate: (target) => onActivateRef.current?.(target),
           onStopSelect: (id) => onStopSelectRef.current?.(id),
+          onStopHover: (id) => onStopHoverRef.current?.(id),
           onGiveUp: () => {
             // Remember for this tab, so a reload goes straight to the still image.
             writeStorage('sessionStorage', SCENE_FALLBACK_KEY, 'true');
@@ -172,7 +174,7 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActi
       sceneRef.current?.dispose();
       sceneRef.current = null;
     };
-  }, [isEnabled, canvasRef, qualityRef, startViewRef, onActivateRef, onStopSelectRef, abandon]);
+  }, [isEnabled, canvasRef, qualityRef, startViewRef, onActivateRef, onStopSelectRef, onStopHoverRef, abandon]);
 
   const dock = useCallback(() => sceneRef.current?.dock() ?? null, []);
   const getDockMs = useCallback(() => sceneRef.current?.getDockMs() ?? null, []);
@@ -187,7 +189,8 @@ export const useOrbitScene = ({ canvasRef, isEnabled, quality, startView, onActi
     isPausedRef.current = isPaused;
     sceneRef.current?.setPaused(isPaused);
   }, []);
+  const setHoveredStop = useCallback((id) => sceneRef.current?.setHoveredStop(id), []);
   const setLabelListener = useCallback((listener) => sceneRef.current?.setLabelListener(listener), []);
 
-  return { isLive, hasFailed, dock, getDockMs, enterMap, exitMap, focusStop, setFrame, setPaused, setLabelListener, cancel: abandon };
+  return { isLive, hasFailed, dock, getDockMs, enterMap, exitMap, focusStop, setFrame, setPaused, setHoveredStop, setLabelListener, cancel: abandon };
 };

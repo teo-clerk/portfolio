@@ -858,8 +858,25 @@ a:hover {
     }
 
     .command-chip:disabled { opacity: 0.45; }
+    .command-chip:hover:not(:disabled) {
+        background: color-mix(in srgb, var(--accent-color) 24%, transparent);
+        border-color: var(--accent-color);
+    }
+    .command-chip:active:not(:disabled) {
+        transform: scale(0.97);
+    }
     .command-chip:focus-visible {
         outline: 2px solid var(--accent-color);
         outline-offset: 2px;
     }
+}
+
+.command-highlight {
+    transition: background-color 140ms ease, color 140ms ease, transform 140ms ease;
+}
+
+.command-highlight:hover {
+    filter: brightness(1.18);
+    text-decoration: underline;
+    text-underline-offset: 0.2em;
 }

@@ -198,6 +198,7 @@ const buildMoons = (planet, { detail, sunPosition }) =>
  *     overview: number,
  *     isPortrait: boolean,
  *     selectedId: string | null,
+ *     hoveredId?: string | null,
  *     cameraQuaternion: Quaternion,
  *   }) => void,
  *   scaleOf: (stop: object, overview: number, isPortrait: boolean) => number,
@@ -248,7 +249,7 @@ export const buildSolarSystem = ({ detail, getEarthPosition }) => {
     return out.set(Math.cos(angle) * stop.orbitRadius, 0, -Math.sin(angle) * stop.orbitRadius);
   };
 
-  const update = ({ systemTime, fade, overview, isPortrait, selectedId, cameraQuaternion }) => {
+  const update = ({ systemTime, fade, overview, isPortrait, selectedId, hoveredId = null, cameraQuaternion }) => {
     group.visible = fade > 0.001;
     if (!group.visible) return;
 
@@ -281,8 +282,13 @@ export const buildSolarSystem = ({ detail, getEarthPosition }) => {
     for (const [id, { stop, line, highlight }] of orbits) {
       const { uOpacity, uColor, uHead, uClear, uPlanet } = line.material.uniforms;
       const isSelected = id === selectedId;
-      uOpacity.value = (isSelected ? ORBIT_SELECTED_OPACITY : ORBIT_OPACITY) * fade;
-      uColor.value.copy(isSelected ? highlight : orbitColor);
+      const isHovered = id === hoveredId;
+      uOpacity.value = (isSelected ? ORBIT_SELECTED_OPACITY : isHovered ? 0.78 : ORBIT_OPACITY) * fade;
+      if (isSelected || isHovered) {
+        uColor.value.copy(highlight);
+      } else {
+        uColor.value.copy(orbitColor);
+      }
       uHead.value = orbitAngle(stop, systemTime);
       uClear.value = stop.radius * scaleOf(stop, overview, isPortrait) * (stop.rings?.outer ?? 1);
       placeOnOrbit(uPlanet.value, stop, systemTime);

@@ -94,22 +94,28 @@
     opacity: 0;
 }
 
-.planet-label:hover {
+.planet-label:hover,
+.planet-label[data-hovered='true'] {
     z-index: 1;
 }
 
 .planet-label:hover .planet-label-text,
-.planet-label[data-crowded='true']:hover .planet-label-text {
+.planet-label[data-hovered='true'] .planet-label-text,
+.planet-label[data-crowded='true']:hover .planet-label-text,
+.planet-label[data-crowded='true'][data-hovered='true'] .planet-label-text {
     opacity: 1;
 }
 
 .planet-label:hover .planet-label-ring,
+.planet-label[data-hovered='true'] .planet-label-ring,
 .planet-label[data-selected] .planet-label-ring {
     border-color: var(--tint);
-    transform: scale(1.14);
+    box-shadow: 0 0 18px color-mix(in srgb, var(--tint) 65%, transparent);
+    transform: scale(1.16);
 }
 
-.planet-label:hover strong {
+.planet-label:hover strong,
+.planet-label[data-hovered='true'] strong {
     text-decoration: underline;
     text-decoration-color: var(--tint);
     text-underline-offset: 0.25em;

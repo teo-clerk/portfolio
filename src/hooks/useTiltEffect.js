@@ -1,24 +1,25 @@
 import { useEffect, useRef } from 'react';
+import { lerp } from '../intro/mouseMath';
 
 /** Degrees at the edge of the window. */
 const DEFAULT_MAX_ROTATION = 5;
+/** Subtle depth shift in pixels at the edge of the window. */
+const DEFAULT_MAX_TRANSLATE = 4;
+const SETTLE_EPSILON = 0.01;
 
 /**
- * Parallax tilt on the terminal shell, driven by pointer position.
+ * Lerped parallax tilt and depth shift on the terminal shell, driven by
+ * pointer position.
  *
- * Two things matter here for performance:
- *
- *  1. The listener is never bound at all on coarse pointers. The old version
- *     bound it unconditionally and early-returned inside the handler, so
- *     touch devices still paid for every event dispatch.
- *
- *  2. Writes are coalesced to one per animation frame. `mousemove` fires at
- *     pointer rate (up to 1000 Hz on high-polling mice), and the element being
- *     transformed carries both `backdrop-filter` and an SVG `filter`, making it
- *     about the most expensive thing on the page to invalidate repeatedly.
+ * Only bound on fine pointers without reduced-motion. Writes are coalesced to
+ * one per animation frame and idle out when settled or when the tab is hidden.
  */
-export const useTiltEffect = (targetRef, { enabled = true, maxRotation = DEFAULT_MAX_ROTATION } = {}) => {
-  const latest = useRef({ x: 0, y: 0 });
+export const useTiltEffect = (
+  targetRef,
+  { enabled = true, maxRotation = DEFAULT_MAX_ROTATION, maxTranslate = DEFAULT_MAX_TRANSLATE } = {}
+) => {
+  const target = useRef({ rotX: 0, rotY: 0, tx: 0, ty: 0 });
+  const current = useRef({ rotX: 0, rotY: 0, tx: 0, ty: 0 });
   const rafId = useRef(0);
 
   useEffect(() => {
@@ -26,28 +27,70 @@ export const useTiltEffect = (targetRef, { enabled = true, maxRotation = DEFAULT
     if (window.matchMedia('(pointer: coarse)').matches) return;
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
 
-    const apply = () => {
+    const tick = () => {
       rafId.current = 0;
       const el = targetRef.current;
-      if (!el) return;
+      if (!el || document.hidden) return;
 
-      const { x, y } = latest.current;
-      const rotX = ((y - window.innerHeight / 2) / (window.innerHeight / 2)) * -maxRotation;
-      const rotY = ((x - window.innerWidth / 2) / (window.innerWidth / 2)) * maxRotation;
-      el.style.transform = `perspective(1000px) rotateX(${rotX}deg) rotateY(${rotY}deg)`;
+      const cur = current.current;
+      const tgt = target.current;
+      cur.rotX = lerp(cur.rotX, tgt.rotX, 0.12);
+      cur.rotY = lerp(cur.rotY, tgt.rotY, 0.12);
+      cur.tx = lerp(cur.tx, tgt.tx, 0.12);
+      cur.ty = lerp(cur.ty, tgt.ty, 0.12);
+
+      el.style.transform = `perspective(1000px) translate3d(${cur.tx.toFixed(2)}px, ${cur.ty.toFixed(2)}px, 0) rotateX(${cur.rotX.toFixed(3)}deg) rotateY(${cur.rotY.toFixed(3)}deg)`;
+
+      const settled =
+        Math.abs(tgt.rotX - cur.rotX) < SETTLE_EPSILON &&
+        Math.abs(tgt.rotY - cur.rotY) < SETTLE_EPSILON &&
+        Math.abs(tgt.tx - cur.tx) < SETTLE_EPSILON &&
+        Math.abs(tgt.ty - cur.ty) < SETTLE_EPSILON;
+
+      if (!settled) {
+        rafId.current = requestAnimationFrame(tick);
+      }
+    };
+
+    const wake = () => {
+      if (!rafId.current && !document.hidden) {
+        rafId.current = requestAnimationFrame(tick);
+      }
     };
 
     const onMove = (e) => {
-      latest.current = { x: e.clientX, y: e.clientY };
-      if (rafId.current) return;
-      rafId.current = requestAnimationFrame(apply);
+      const nx = (e.clientX - window.innerWidth / 2) / (window.innerWidth / 2 || 1);
+      const ny = (e.clientY - window.innerHeight / 2) / (window.innerHeight / 2 || 1);
+      target.current = {
+        rotX: ny * -maxRotation,
+        rotY: nx * maxRotation,
+        tx: nx * maxTranslate,
+        ty: ny * maxTranslate,
+      };
+      wake();
     };
 
-    window.addEventListener('mousemove', onMove, { passive: true });
+    const onLeave = () => {
+      target.current = { rotX: 0, rotY: 0, tx: 0, ty: 0 };
+      wake();
+    };
+
+    const onVisibility = () => {
+      if (document.hidden && rafId.current) {
+        cancelAnimationFrame(rafId.current);
+        rafId.current = 0;
+      }
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    document.documentElement.addEventListener('mouseleave', onLeave);
+    document.addEventListener('visibilitychange', onVisibility);
     return () => {
-      window.removeEventListener('mousemove', onMove);
+      window.removeEventListener('pointermove', onMove);
+      document.documentElement.removeEventListener('mouseleave', onLeave);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (rafId.current) cancelAnimationFrame(rafId.current);
       rafId.current = 0;
     };
-  }, [targetRef, enabled, maxRotation]);
+  }, [targetRef, enabled, maxRotation, maxTranslate]);
 };

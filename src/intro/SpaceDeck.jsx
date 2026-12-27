@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import Terminal from '../components/Terminal';
 import { useLatestRef } from '../hooks/useLatestRef';
 import { computePosterZoom, coverPoints, PORTRAIT_MEDIA, POSTER_DOCK_MS, SCENE_DOCK_MS } from './introState';
+import { computeMagneticOffset, lerp } from './mouseMath';
 import PlanetLabels from './PlanetLabels';
 import PlanetStrip from './PlanetStrip';
 import { POSTER_META } from './posterMeta';
@@ -66,8 +67,15 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
   const areaRef = useRef(null);
   const terminalRef = useRef(null);
   const enterRef = useRef(null);
+  const cursorLightRef = useRef(null);
+  const actionsRef = useRef(null);
+  const hoverListenerRef = useRef(null);
   const timerRef = useRef(0);
   const isDockingRef = useRef(false);
+
+  const registerHover = useCallback((listener) => {
+    hoverListenerRef.current = listener;
+  }, []);
 
   const scene = useOrbitScene({
     canvasRef,
@@ -77,8 +85,9 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
     // FloodFusion is built on Sentinel-1 radar: the satellite opens it.
     onActivate: (target) => dock(target === 'satellite' ? 'floodfusion' : null),
     onStopSelect: (id) => selectStop(id),
+    onStopHover: (id) => hoverListenerRef.current?.(id),
   });
-  const { isLive, exitMap, focusStop, setFrame, setPaused } = scene;
+  const { isLive, exitMap, focusStop, setFrame, setPaused, setHoveredStop } = scene;
 
   const isOrbit = view === 'orbit';
   // A game or a full-screen effect gets the room it had before the planets moved in.
@@ -243,6 +252,107 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
 
   useEffect(() => () => window.clearTimeout(timerRef.current), []);
 
+  // Soft radial cursor light behind the UI (fine pointer, no reduced-motion).
+  useEffect(() => {
+    const el = cursorLightRef.current;
+    if (!el || isTerminalLarge) return undefined;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+
+    const target = { x: -400, y: -400 };
+    const cur = { x: -400, y: -400 };
+    let raf = 0;
+    let visible = false;
+
+    const tick = () => {
+      raf = 0;
+      if (document.hidden) return;
+      cur.x = lerp(cur.x, target.x, 0.14);
+      cur.y = lerp(cur.y, target.y, 0.14);
+      el.style.transform = `translate3d(${cur.x.toFixed(1)}px, ${cur.y.toFixed(1)}px, 0) translate(-50%, -50%)`;
+      if (Math.abs(target.x - cur.x) > 0.25 || Math.abs(target.y - cur.y) > 0.25) {
+        raf = requestAnimationFrame(tick);
+      }
+    };
+
+    const wake = () => {
+      if (!raf && !document.hidden) raf = requestAnimationFrame(tick);
+    };
+
+    const onMove = (e) => {
+      target.x = e.clientX;
+      target.y = e.clientY;
+      if (!visible) {
+        visible = true;
+        cur.x = target.x;
+        cur.y = target.y;
+        el.style.opacity = '1';
+      }
+      wake();
+    };
+
+    const onLeave = () => {
+      visible = false;
+      el.style.opacity = '0';
+    };
+
+    const onVisibility = () => {
+      if (document.hidden && raf) {
+        cancelAnimationFrame(raf);
+        raf = 0;
+      }
+    };
+
+    window.addEventListener('pointermove', onMove, { passive: true });
+    document.documentElement.addEventListener('mouseleave', onLeave);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      window.removeEventListener('pointermove', onMove);
+      document.documentElement.removeEventListener('mouseleave', onLeave);
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (raf) cancelAnimationFrame(raf);
+      el.style.opacity = '0';
+    };
+  }, [isTerminalLarge]);
+
+  // Subtle magnetic pull on primary recruiter action buttons (fine pointer only).
+  useEffect(() => {
+    const container = actionsRef.current;
+    if (!container) return undefined;
+    if (!window.matchMedia('(hover: hover) and (pointer: fine)').matches) return undefined;
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return undefined;
+
+    let activeBtn = null;
+    const clearBtn = (btn) => {
+      if (!btn) return;
+      btn.style.removeProperty('--mag-x');
+      btn.style.removeProperty('--mag-y');
+    };
+
+    const onMove = (e) => {
+      const btn = e.target?.closest?.('.deck-btn');
+      if (activeBtn && activeBtn !== btn) clearBtn(activeBtn);
+      activeBtn = btn || null;
+      if (!btn) return;
+      const { x, y } = computeMagneticOffset(e.clientX, e.clientY, btn.getBoundingClientRect());
+      btn.style.setProperty('--mag-x', `${x.toFixed(2)}px`);
+      btn.style.setProperty('--mag-y', `${y.toFixed(2)}px`);
+    };
+
+    const onLeave = () => {
+      clearBtn(activeBtn);
+      activeBtn = null;
+    };
+
+    container.addEventListener('pointermove', onMove, { passive: true });
+    container.addEventListener('pointerleave', onLeave);
+    return () => {
+      container.removeEventListener('pointermove', onMove);
+      container.removeEventListener('pointerleave', onLeave);
+      clearBtn(activeBtn);
+    };
+  }, []);
+
   useEffect(() => {
     if (isOrbit) enterRef.current?.focus({ preventScroll: true });
   }, [isOrbit]);
@@ -280,12 +390,15 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
         )}
       </div>
       <div className="deck-scrim" aria-hidden="true" />
+      <div ref={cursorLightRef} className="deck-cursor-light" aria-hidden="true" />
 
       {!isOrbit && (
         <PlanetLabels
           areaRef={areaRef}
           stopId={stopId}
           onSelect={selectStop}
+          onHover={setHoveredStop}
+          registerHover={registerHover}
           registerLabels={scene.setLabelListener}
           isLive={isLive}
           getStillPoints={getStillPoints}
@@ -296,7 +409,7 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
         <header className="deck-head">
           <h1>Teo Clerici</h1>
           <p className="deck-role">AI &amp; Data Science student building AI for Earth observation and AI learning tools.</p>
-          <div className="deck-actions">
+          <div className="deck-actions" ref={actionsRef}>
             {isOrbit && (
               <button ref={enterRef} type="button" className="deck-btn deck-btn--primary" onClick={() => dock()}>
                 Enter terminal

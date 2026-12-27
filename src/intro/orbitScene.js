@@ -57,6 +57,7 @@ import marsSmallUrl from './assets/planets/mars-1k.webp';
 import mercuryLargeUrl from './assets/planets/mercury.webp';
 import mercurySmallUrl from './assets/planets/mercury-1k.webp';
 import { MAP_DOCK_MS, PORTRAIT_MAX_ASPECT, SCENE_DOCK_MS } from './introState';
+import { stepDragInertia, stepZoomScale } from './mouseMath';
 import { QUALITY_SETTINGS, assessFrames, getPixelRatio, isAssessmentComplete, nextQuality } from './scenePolicy';
 import { createScreenTexture } from './screenTexture';
 import { MAP_YEAR_SECONDS, STOPS, findStop, stopExtent } from './stops';
@@ -177,6 +178,7 @@ const loadTexture = (loader, url, { onLoad, onSettle }) =>
  *   onReady?: () => void,
  *   onActivate?: (target: 'workstation' | 'satellite') => void,
  *   onStopSelect?: (id: string) => void,
+ *   onStopHover?: (id: string | null) => void,
  *   onGiveUp?: () => void,
  * }} options
  *   `frame` is the part of the canvas the page leaves free, as fractions from
@@ -214,7 +216,7 @@ export const createOrbitScene = (canvas, options = {}) => {
 const buildOrbitScene = (
   renderer,
   canvas,
-  { quality: initialQuality = 'high', startView = 'home', frame: initialFrame = FULL_FRAME, bootLines = BOOT_LINES, onReady, onActivate, onStopSelect, onGiveUp }
+  { quality: initialQuality = 'high', startView = 'home', frame: initialFrame = FULL_FRAME, bootLines = BOOT_LINES, onReady, onActivate, onStopSelect, onStopHover, onGiveUp }
 ) => {
   let quality = QUALITY_SETTINGS[initialQuality] ? initialQuality : 'high';
   let settings = QUALITY_SETTINGS[quality];
@@ -321,7 +323,25 @@ const buildOrbitScene = (
 
   const pointer = new Vector2();
   const parallax = new Vector2();
-  const drag = { yaw: 0, pitch: 0, active: false, moved: false, startX: 0, startY: 0, lastX: 0, lastY: 0, id: null };
+  const drag = {
+    yaw: 0,
+    pitch: 0,
+    velYaw: 0,
+    velPitch: 0,
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    lastX: 0,
+    lastY: 0,
+    lastTime: 0,
+    id: null,
+  };
+  let zoomScale = 1;
+  let hoveredId = null;
+  let externalHoveredId = null;
+  const prefersReducedMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const isFinePointer = () => window.matchMedia('(hover: hover) and (pointer: fine)').matches;
   const raycaster = new Raycaster();
   let textures = [];
 
@@ -408,6 +428,9 @@ const buildOrbitScene = (
   /** Drag offsets (and, at home, pointer parallax and a slow drift) on top of a resting pose. */
   const withViewMotion = (out, from, seconds) => {
     copyPose(out, from);
+    if ((view === 'map' || view === 'stop') && zoomScale !== 1) {
+      out.distance = Math.min(MAP_MAX_DISTANCE, out.distance * zoomScale);
+    }
     let yaw = drag.yaw;
     let pitch = drag.pitch;
     if (view === 'home' && !frozen) {
@@ -465,6 +488,9 @@ const buildOrbitScene = (
       };
       drag.yaw = 0;
       drag.pitch = 0;
+      drag.velYaw = 0;
+      drag.velPitch = 0;
+      zoomScale = 1;
       onStart?.(now);
     });
 
@@ -538,14 +564,38 @@ const buildOrbitScene = (
 
     // Camera.
     if (!frozen && !drag.active && (view === 'home' || view === 'map')) {
-      parallax.x += (pointer.x - parallax.x) * 0.04;
-      parallax.y += (pointer.y - parallax.y) * 0.04;
+      if (prefersReducedMotion()) {
+        parallax.set(0, 0);
+      } else {
+        parallax.x += (pointer.x - parallax.x) * 0.04;
+        parallax.y += (pointer.y - parallax.y) * 0.04;
+      }
     }
     if (!frozen && !drag.active && view === 'home') {
       // Spring back after a drag.
       const spring = Math.exp(-dt * 5);
       drag.yaw *= spring;
       drag.pitch *= spring;
+      drag.velYaw = 0;
+      drag.velPitch = 0;
+    } else if (!frozen && !drag.active && (view === 'map' || view === 'stop') && (drag.velYaw !== 0 || drag.velPitch !== 0)) {
+      if (prefersReducedMotion()) {
+        drag.velYaw = 0;
+        drag.velPitch = 0;
+      } else {
+        const next = stepDragInertia({
+          yaw: drag.yaw,
+          pitch: drag.pitch,
+          velYaw: drag.velYaw,
+          velPitch: drag.velPitch,
+          dt,
+          pitchLimit: MAP_PITCH_LIMIT,
+        });
+        drag.yaw = next.yaw;
+        drag.pitch = next.pitch;
+        drag.velYaw = next.velYaw;
+        drag.velPitch = next.velPitch;
+      }
     }
 
     if (flight) {
@@ -564,7 +614,15 @@ const buildOrbitScene = (
     applyPose(camera, display);
     sky.follow(camera);
     earth.earth.scale.setScalar(solar.scaleOf(EARTH_STOP, overview, isPortrait));
-    solar.update({ systemTime, fade: mapFade, overview, isPortrait, selectedId, cameraQuaternion: camera.quaternion });
+    solar.update({
+      systemTime,
+      fade: mapFade,
+      overview,
+      isPortrait,
+      selectedId,
+      hoveredId: hoveredId ?? externalHoveredId,
+      cameraQuaternion: camera.quaternion,
+    });
 
     satellite.setVisible(!isPortrait && mapFade < 0.5);
   };
@@ -796,13 +854,26 @@ const buildOrbitScene = (
     return null;
   };
 
+  const setHoveredStop = (id) => {
+    externalHoveredId = id ?? null;
+  };
+
+  const updateHover = (nextId) => {
+    if (nextId === hoveredId) return;
+    hoveredId = nextId;
+    onStopHover?.(hoveredId);
+  };
+
   const handlePointerDown = (event) => {
     if (event.button !== 0 || drag.id !== null) return;
     drag.id = event.pointerId;
     drag.active = true;
     drag.moved = false;
+    drag.velYaw = 0;
+    drag.velPitch = 0;
     drag.startX = drag.lastX = event.clientX;
     drag.startY = drag.lastY = event.clientY;
+    drag.lastTime = performance.now();
     // Capture now, not once the drag starts: a press released outside the
     // window would otherwise never end, and every later press be ignored.
     canvas.setPointerCapture?.(event.pointerId);
@@ -814,24 +885,57 @@ const buildOrbitScene = (
       if (!drag.moved && Math.hypot(event.clientX - drag.startX, event.clientY - drag.startY) > DRAG_THRESHOLD_PX) {
         drag.moved = true;
         canvas.style.cursor = 'grabbing';
+        updateHover(null);
       }
       if (drag.moved && !flight && view !== 'docked') {
         const home = view === 'home';
-        drag.yaw += (event.clientX - drag.lastX) * DRAG_SPEED;
-        drag.pitch += (event.clientY - drag.lastY) * DRAG_SPEED;
+        const now = performance.now();
+        const dt = Math.max(0.004, (now - drag.lastTime) / 1000);
+        const dYaw = (event.clientX - drag.lastX) * DRAG_SPEED;
+        const dPitch = (event.clientY - drag.lastY) * DRAG_SPEED;
+        drag.yaw += dYaw;
+        drag.pitch += dPitch;
         if (home) drag.yaw = MathUtils.clamp(drag.yaw, -HOME_YAW_LIMIT, HOME_YAW_LIMIT);
         drag.pitch = MathUtils.clamp(drag.pitch, -(home ? HOME_PITCH_LIMIT : MAP_PITCH_LIMIT), home ? HOME_PITCH_LIMIT : MAP_PITCH_LIMIT);
+        // Smooth velocity for release inertia in map/stop view.
+        drag.velYaw = drag.velYaw * 0.4 + (dYaw / dt) * 0.6;
+        drag.velPitch = drag.velPitch * 0.4 + (dPitch / dt) * 0.6;
+        drag.lastTime = now;
       }
       drag.lastX = event.clientX;
       drag.lastY = event.clientY;
       return;
     }
-    if (event.pointerType === 'mouse') canvas.style.cursor = pick(event) ? 'pointer' : '';
+    if (event.pointerType === 'mouse') {
+      const target = pick(event);
+      canvas.style.cursor = target ? 'pointer' : '';
+      updateHover(target?.startsWith('stop:') ? target.slice(5) : null);
+    }
+  };
+
+  const handleWindowPointerMove = (event) => {
+    if (drag.active || !isFinePointer() || prefersReducedMotion()) return;
+    toPointer(event, pointer);
+  };
+
+  const handlePointerLeave = () => {
+    if (!drag.active) updateHover(null);
+  };
+
+  const handleWheel = (event) => {
+    if (view !== 'map' && view !== 'stop') return;
+    if (flight) return;
+    event.preventDefault();
+    zoomScale = stepZoomScale(zoomScale, event.deltaY);
   };
 
   const endDrag = (event) => {
     if (event.pointerId !== drag.id) return false;
     const wasClick = drag.active && !drag.moved;
+    if (wasClick) {
+      drag.velYaw = 0;
+      drag.velPitch = 0;
+    }
     drag.active = false;
     drag.id = null;
     canvas.releasePointerCapture?.(event.pointerId);
@@ -864,8 +968,11 @@ const buildOrbitScene = (
   canvas.addEventListener('pointermove', handlePointerMove);
   canvas.addEventListener('pointerup', handlePointerUp);
   canvas.addEventListener('pointercancel', handlePointerCancel);
+  canvas.addEventListener('pointerleave', handlePointerLeave);
   canvas.addEventListener('lostpointercapture', handlePointerCancel);
+  canvas.addEventListener('wheel', handleWheel, { passive: false });
   canvas.addEventListener('webglcontextrestored', handleContextRestored);
+  window.addEventListener('pointermove', handleWindowPointerMove, { passive: true });
 
   // ── Assets ───────────────────────────────────────────────────────────────
   const settle = () => {
@@ -1061,8 +1168,11 @@ const buildOrbitScene = (
     canvas.removeEventListener('pointermove', handlePointerMove);
     canvas.removeEventListener('pointerup', handlePointerUp);
     canvas.removeEventListener('pointercancel', handlePointerCancel);
+    canvas.removeEventListener('pointerleave', handlePointerLeave);
     canvas.removeEventListener('lostpointercapture', handlePointerCancel);
+    canvas.removeEventListener('wheel', handleWheel);
     canvas.removeEventListener('webglcontextrestored', handleContextRestored);
+    window.removeEventListener('pointermove', handleWindowPointerMove);
     canvas.style.cursor = '';
     labelListener = null;
 
@@ -1092,6 +1202,7 @@ const buildOrbitScene = (
     focusStop,
     setFrame,
     setPaused,
+    setHoveredStop,
     setLabelListener,
     freeze,
     getScreenRect,

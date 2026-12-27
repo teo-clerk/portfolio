@@ -94,6 +94,32 @@
     background: radial-gradient(80% 48% at 0% 0%, rgba(4, 6, 12, 0.9) 0%, rgba(4, 6, 12, 0.72) 55%, rgba(4, 6, 12, 0) 100%);
 }
 
+/* Soft radial cursor light over the scene/background, always below UI text. */
+.deck-cursor-light {
+    position: fixed;
+    top: 0;
+    left: 0;
+    width: 420px;
+    height: 420px;
+    border-radius: 50%;
+    pointer-events: none;
+    opacity: 0;
+    background: radial-gradient(
+        circle,
+        color-mix(in srgb, var(--accent-color) 16%, transparent) 0%,
+        color-mix(in srgb, var(--accent-color) 6%, transparent) 38%,
+        transparent 70%
+    );
+    transition: opacity 240ms ease;
+    will-change: transform, opacity;
+}
+
+@media (pointer: coarse), (prefers-reduced-motion: reduce) {
+    .deck-cursor-light {
+        display: none;
+    }
+}
+
 /* ── The side with the system ─────────────────────────────────────────── */
 
 .deck-side {
@@ -180,17 +206,19 @@
     line-height: 1.2;
     white-space: nowrap;
     cursor: pointer;
-    transition: border-color 160ms ease, background-color 160ms ease, transform 160ms var(--deck-ease);
+    transform: translate3d(var(--mag-x, 0px), calc(var(--mag-y, 0px) + var(--lift, 0px)), 0);
+    transition: border-color 160ms ease, background-color 160ms ease, transform 180ms var(--deck-ease);
 }
 
 .deck-btn:hover {
+    --lift: -1.5px;
     border-color: rgba(255, 255, 255, 0.55);
     background: rgba(30, 38, 58, 0.72);
     color: var(--deck-text);
 }
 
 .deck-btn:active {
-    transform: scale(0.97);
+    transform: translate3d(var(--mag-x, 0px), var(--mag-y, 0px), 0) scale(0.97);
 }
 
 .deck-btn--primary {

@@ -331,6 +331,8 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
   const handleWrapperClick = (e) => {
     if (activateTarget(e.target)) return;
     if (e.target.tagName === 'A') return;
+    // Never steal focus when the user just dragged to select text.
+    if (window.getSelection()?.toString()) return;
     if (inputRef.current && !isTyping) {
       inputRef.current.focus();
     }
