@@ -79,6 +79,8 @@ export const useTiltEffect = (
       if (document.hidden && rafId.current) {
         cancelAnimationFrame(rafId.current);
         rafId.current = 0;
+      } else if (!document.hidden) {
+        wake();
       }
     };
 
