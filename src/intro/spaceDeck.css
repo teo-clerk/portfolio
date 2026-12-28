@@ -237,6 +237,12 @@
     background: color-mix(in srgb, var(--tint) 24%, rgba(9, 13, 24, 0.8));
 }
 
+/* What the terminal is showing: the same tinted look as the current planet in the strip. */
+.deck-btn[aria-current='true'] {
+    border-color: color-mix(in srgb, var(--accent-color) 70%, #fff);
+    background: color-mix(in srgb, var(--accent-color) 24%, rgba(9, 13, 24, 0.8));
+}
+
 .deck-btn--icon {
     width: 44px;
     padding: 0;
@@ -350,6 +356,12 @@
     height: 90dvh;
 }
 
+/* There is room for every quick command, so none hides behind the edge. */
+.deck[data-expanded] .command-chips__list {
+    flex-wrap: wrap;
+    overflow-x: visible;
+}
+
 .deck[data-expanded] .deck-side,
 .deck[data-expanded] .planet-labels {
     visibility: hidden;
@@ -440,6 +452,11 @@
     .deck[data-expanded] .terminal-wrapper {
         width: 95vw;
         height: 85dvh;
+    }
+
+    /* The round download button floats over the corner: keep the prompt above it. */
+    .deck[data-expanded] .terminal-body > .input-line {
+        margin-bottom: 3.5rem;
     }
 }
 

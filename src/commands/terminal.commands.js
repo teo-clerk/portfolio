@@ -15,6 +15,7 @@ import {
 import { getHelpText, getCommandsList } from './derived';
 import { abortActiveAsk } from '../services/aiService';
 import { getRandomArt } from '../data/randomArt';
+import { escapeHtml } from '../utils/escapeHtml';
 
 export const terminalCommands = [
   {
@@ -141,7 +142,7 @@ export const terminalCommands = [
     description: "View command history",
     category: "terminal",
     run: (ctx) => {
-        const histLines = ctx.commandHistory.map((c, i) => `  ${i + 1}  ${c}`).join('<br>');
+        const histLines = ctx.commandHistory.map((c, i) => `  ${i + 1}  ${escapeHtml(c)}`).join('<br>');
         return { outputContent: `<div>${histLines || 'No history yet.'}</div><br>`, shouldAnimate: false };
     },
   },

@@ -17,7 +17,7 @@ import {
   isAssessmentComplete,
   nextQuality,
 } from '../src/intro/scenePolicy.js';
-import { layoutLabels } from '../src/intro/labelLayout.js';
+import { glideOffset, layoutLabels, leaderLine } from '../src/intro/labelLayout.js';
 import { EARTH_ORBIT_RADIUS, STOPS, findStop, neighbourStop, stopCommand, stopExtent, stopForCommand } from '../src/intro/stops.js';
 import { toSemantic, wrapList } from '../src/utils/sectionHtml.js';
 
@@ -114,7 +114,6 @@ describe('layoutLabels', () => {
   // may cover another name or any planet.
   it.each([
     ['desktop', { width: 1190, height: 800, a: 540, b: 300 }],
-    ['phone', { width: 390, height: 844, a: 185, b: 230 }],
   ])('never overlaps on a %s', (_name, { width, height, a, b }) => {
     const area = { left: 10, right: width - 10, top: 80, bottom: height - 110 };
     let slots = new Map();
@@ -144,6 +143,93 @@ describe('layoutLabels', () => {
       }
       expect(places.size, `names shown at ${t}`).toBeGreaterThanOrEqual(8);
     }
+  });
+});
+
+// The room the names really have on a phone, measured in the browser: the free
+// area, and an ellipse fitted to where the scene draws the planets (within 4 px).
+describe('layoutLabels on phones', () => {
+  const NAME_WIDTHS = { sun: 52, mercury: 52, venus: 45, earth: 82, mars: 60, jupiter: 75, saturn: 67, uranus: 45, neptune: 67 };
+  const NAME_HEIGHT = 16;
+  const SMALL = { gap: 6, margin: 2 };
+  const EDGE = 6;
+  const INNER = ['sun', 'mercury', 'venus', 'earth', 'mars'];
+
+  const planetsAt = (years, { a, b, sun }) =>
+    STOPS.map((stop) => {
+      const angle = ((stop.phaseDeg + 36) * Math.PI) / 180 + (stop.periodYears ? (years * 2 * Math.PI) / stop.periodYears : 0);
+      const k = stop.orbitRadius / 1370;
+      const nearer = 1 / (1 + 0.15 * k * Math.sin(angle));
+      return {
+        id: stop.id,
+        x: sun.x + Math.cos(angle) * k * a * nearer,
+        y: sun.y - Math.sin(angle) * k * b * nearer,
+        radius: stop.id === 'saturn' ? a / 10 : 9,
+        width: NAME_WIDTHS[stop.id],
+        height: NAME_HEIGHT,
+      };
+    });
+
+  /** The names shown at each moment of twelve years. */
+  const shownOverTime = ({ area, ...scene }) => {
+    const bounds = { left: area.left + EDGE, right: area.right - EDGE, top: area.top + EDGE, bottom: area.bottom - EDGE };
+    let slots = new Map();
+    return Array.from({ length: 1200 }, (_, index) => {
+      const places = layoutLabels(planetsAt(index / 100, scene), bounds, slots, SMALL);
+      slots = new Map([...places].map(([id, { slot }]) => [id, slot]));
+      return places;
+    });
+  };
+
+  it.each([
+    ['390 × 844', 9, { a: 164, b: 92, sun: { x: 195, y: 239.8 }, area: { left: 10, right: 380, top: 139, bottom: 341 } }],
+    ['360 × 740', 8, { a: 148, b: 84, sun: { x: 180, y: 190.9 }, area: { left: 10, right: 350, top: 98, bottom: 283 } }],
+    // The smallest phones have 130 pixels for nine names: the inner ones come first.
+    ['320 × 640', 6, { a: 108, b: 60, sun: { x: 160, y: 163.4 }, area: { left: 10, right: 310, top: 98, bottom: 228 } }],
+  ])('shows at least the promised number of names at %s', (_name, minimum, scene) => {
+    const moments = shownOverTime(scene);
+    expect(Math.min(...moments.map((places) => places.size))).toBeGreaterThanOrEqual(minimum);
+    for (const id of INNER) {
+      const shown = moments.filter((places) => places.has(id)).length / moments.length;
+      expect(shown, id).toBeGreaterThan(0.95);
+    }
+  });
+});
+
+describe('glideOffset', () => {
+  const bounds = { left: 0, right: 400, top: 0, bottom: 200 };
+  const name = { x: 200, y: 100, width: 60, height: 16 };
+
+  it('moves part of the way, and all of it at step 1', () => {
+    expect(glideOffset(name, { dx: 50, dy: 0 }, { dx: -50, dy: 10 }, bounds, 0.5)).toEqual({ dx: 0, dy: 5 });
+    expect(glideOffset(name, { dx: 50, dy: 0 }, { dx: -50, dy: 10 }, bounds, 1)).toEqual({ dx: -50, dy: 10 });
+  });
+
+  // Dragging the system used to carry "Interests" over the edge while it glided to its other side.
+  it('keeps a name inside however fast its planet is dragged to an edge', () => {
+    for (const [x, y] of [[395, 100], [5, 100], [200, 2], [200, 198], [460, 260]]) {
+      const { dx, dy } = glideOffset({ ...name, x, y }, { dx: 50, dy: 0 }, { dx: -50, dy: 0 }, bounds, 0.1);
+      expect(x + dx - 30).toBeGreaterThanOrEqual(0);
+      expect(x + dx + 30).toBeLessThanOrEqual(400);
+      expect(y + dy - 8).toBeGreaterThanOrEqual(0);
+      expect(y + dy + 8).toBeLessThanOrEqual(200);
+    }
+  });
+});
+
+describe('leaderLine', () => {
+  const name = { width: 60, height: 16 };
+
+  it('is left out for a name right next to its ring', () => {
+    expect(leaderLine(name, { dx: 50, dy: 0 }, 15).length).toBe(0);
+    expect(leaderLine(name, { dx: 0, dy: 0 }, 15).length).toBe(0);
+  });
+
+  it('ends just before a name further out, and points at it', () => {
+    const { angle, length } = leaderLine(name, { dx: -90, dy: 0 }, 15);
+    expect(Math.abs(angle)).toBeCloseTo(Math.PI);
+    expect(length).toBeGreaterThan(30);
+    expect(15 + length).toBeLessThan(60);
   });
 });
 
@@ -336,12 +422,12 @@ describe('sectionHtml', () => {
 });
 
 describe('the project pictures', () => {
-  it('shows the Earth observation work on Earth and three projects on Mars', () => {
-    const idsAt = (stopId) => FEATURED_PROJECTS.filter(({ stop }) => stop === stopId).map(({ id }) => id);
+  it('shows every project on Mars, the flagship first, and the Earth observation work on Earth', () => {
+    const idsAt = (stopId) => FEATURED_PROJECTS.filter(({ stops }) => stops.includes(stopId)).map(({ id }) => id);
+    expect(idsAt('mars')).toEqual(['floodfusion', 'terra-incerta', 'lacasitaos', 'mdlearn', 'scinet']);
     expect(idsAt('earth')).toEqual(['floodfusion', 'terra-incerta']);
-    expect(idsAt('mars')).toEqual(['lacasitaos', 'mdlearn', 'scinet']);
     const withPictures = STOPS.filter((stop) => stop.hasFeaturedProjects).map((stop) => stop.id);
-    expect(new Set(FEATURED_PROJECTS.map(({ stop }) => stop))).toEqual(new Set(withPictures));
+    expect(new Set(FEATURED_PROJECTS.flatMap(({ stops }) => stops))).toEqual(new Set(withPictures));
   });
 
   it.each(FEATURED_PROJECTS.map((project) => [project.id, project]))('%s has a screenshot, alt text, one sentence and a link', (id, project) => {

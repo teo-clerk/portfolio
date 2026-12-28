@@ -16,7 +16,7 @@ const CHIPS = [
   { cmd: 'projects', label: 'projects' },
   { cmd: 'skills', label: 'skills' },
   { cmd: 'contact', label: 'contact' },
-  { cmd: 'cv', label: 'plain CV' },
+  { cmd: 'cv', label: 'CV page' },
   { cmd: 'tour', label: '🎢 tour' },
   { cmd: 'help', label: 'help' },
 ];
@@ -29,8 +29,9 @@ const CommandChips = ({ onRun, disabled }) => (
           <button
             type="button"
             className="command-chip"
-            disabled={disabled}
-            onClick={() => onRun(cmd)}
+            // Not `disabled`: that drops the focus of whoever just pressed it.
+            aria-disabled={disabled}
+            onClick={() => !disabled && onRun(cmd)}
             aria-label={`Run command: ${cmd}`}
           >
             {label}

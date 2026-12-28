@@ -12,6 +12,8 @@
  * a second at most rather than every frame.
  */
 
+import { PROMPT } from '../utils/prompt';
+
 const WIDTH = 640;
 const HEIGHT = 480;
 const LEFT = 34;
@@ -31,7 +33,6 @@ const FONT_FAMILY = '"Fira Code", ui-monospace, Menlo, Consolas, monospace';
 const STANDBY_TITLE = 'TeoOS v20.26';
 const STANDBY_SUBTITLE = 'H-Farm Edition · low Earth orbit';
 const STANDBY_STATUS = 'All systems nominal. Ready to dock.';
-const STANDBY_PROMPT = 'visitor@teoclerici:~$';
 
 /**
  * @param {readonly string[]} bootLines Boot log, one entry per line.
@@ -65,7 +66,7 @@ export const createScreenTexture = (bootLines) => {
     text(STANDBY_TITLE, LEFT, TOP + 32, { size: 62, color: PHOSPHOR, bold: true });
     text(STANDBY_SUBTITLE, LEFT, TOP + 78, { size: 23, color: PHOSPHOR_DIM });
     text(STANDBY_STATUS, LEFT, TOP + 200, { size: 23, color: PHOSPHOR_DIM });
-    text(`${STANDBY_PROMPT}${cursorOn ? ' █' : ''}`, LEFT, TOP + 262, { size: 31, color: PHOSPHOR, bold: true });
+    text(`${PROMPT}${cursorOn ? ' █' : ''}`, LEFT, TOP + 262, { size: 31, color: PHOSPHOR, bold: true });
   };
 
   const drawBoot = () => {

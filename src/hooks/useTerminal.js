@@ -3,6 +3,8 @@ import { asciiArt, asciiArtMobile, asciiArtFull } from '../data/cvData';
 import { resolveCommand, commandsList } from '../commands/registry';
 import { resolveDeepLink } from '../commands/deepLink';
 import { escapeHtml } from '../utils/escapeHtml';
+import { unknownCommandHtml } from '../commands/unknownCommand';
+import { PROMPT } from '../utils/prompt';
 import { readStorage, writeStorage } from '../utils/storage';
 import { getTheme } from '../utils/themes';
 
@@ -285,7 +287,7 @@ export const useTerminal = ({ initialCommand = null, isInitialShortcut = false, 
         
         newHistory.push({
             id: commandLineId,
-            content: `<div class="input-line"><span class="prompt">visitor@teoclerici:~$</span> <span>${escapeHtml(trimmedCmd)}</span></div>`,
+            content: `<div class="input-line"><span class="prompt">${PROMPT}</span> <span>${escapeHtml(trimmedCmd)}</span></div>`,
             type: 'command',
             isAnimated: false
         });
@@ -317,7 +319,7 @@ export const useTerminal = ({ initialCommand = null, isInitialShortcut = false, 
         const specialAction = result ? result.specialAction : null;
 
         if (!result) {
-            outputContent = `<div>Command not found: <span class="command-highlight" data-cmd="help">${escapeHtml(trimmedCmd)}</span>. Type 'help' for available commands.</div><br>`;
+            outputContent = unknownCommandHtml(trimmedCmd);
             shouldAnimate = false;
         }
         if (isShortcut) {
@@ -416,11 +418,11 @@ export const useTerminal = ({ initialCommand = null, isInitialShortcut = false, 
                 setHistoryIndex(commandHistory.length);
                 setInputVal('');
             }
-        } else if (e.key === 'Tab') {
-            e.preventDefault();
-            if (inputVal) {
-                const match = commandsList.find(c => c.startsWith(inputVal.toLowerCase()));
-                if (match) setInputVal(match);
+        } else if (e.key === 'Tab' && !e.shiftKey && inputVal) {
+            const match = commandsList.find((c) => c.startsWith(inputVal.toLowerCase()));
+            if (match && match !== inputVal) {
+                e.preventDefault();
+                setInputVal(match);
             }
         }
     };

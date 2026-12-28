@@ -5,6 +5,7 @@ import { useTiltEffect } from '../hooks/useTiltEffect';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useLatestRef } from '../hooks/useLatestRef';
 import { isTouchLike } from '../utils/deviceTier';
+import { PROMPT, SHELL_USER } from '../utils/prompt';
 import { readStorage, writeStorage } from '../utils/storage';
 import { PongGame } from './PongGame';
 import SnakeGame from './SnakeGame';
@@ -48,6 +49,23 @@ OutputLine.displayName = 'OutputLine';
 /** Idle time before the first-visit hint appears, and the key that retires it. */
 const IDLE_HINT_MS = 8000;
 const HINT_SEEN_KEY = 'hintSeen';
+
+/** Short enough for the prompt line of a phone, which has no ⌘ key either. */
+const HINT_IDLE = 'try recruiter';
+const HINT_TOUCH = "type 'help'";
+const HINT_KEYBOARD = "type 'help' or ⌘K";
+
+/** Width of a monospace character in font sizes, rounded up so a fallback font fits as well. */
+const ART_CHAR_EM = 0.61;
+/** Padding and border of a .whoami-card, left and right together. */
+const CARD_INSET_PX = 38;
+
+/** Shrink ASCII art that is wider than its line, however narrow the terminal gets. */
+const fitArt = (art) => {
+  const columns = Math.max(1, ...art.textContent.split('\n').map((line) => [...line].length));
+  const inset = art.closest('.whoami-card') ? CARD_INSET_PX : 0;
+  art.style.fontSize = `min(${art.style.fontSize || '0.75rem'}, (100cqi - ${inset}px) / ${(columns * ART_CHAR_EM).toFixed(2)})`;
+};
 
 /** The first line in the history (see useTerminal). */
 const WELCOME_ID = 'init';
@@ -180,6 +198,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
   const wrapperRef = useRef(null);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [idleHint, setIdleHint] = useState(false);
+  const [isTouch] = useState(isTouchLike);
 
   const overlayActive = showGame || showMatrix || showDoom || showSnake;
 
@@ -297,10 +316,11 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
     // There are ~25 `.ascii-art` blocks emitted as raw HTML strings across
     // cvData and the command modules, so they are hidden here by observation
     // rather than by annotating every call site (same reasoning as the chips).
-    const hideArt = (el) => {
+    const prepareArt = (el) => {
       if (!el.classList?.contains('ascii-art')) return;
       if (el.hasAttribute('aria-hidden')) return;
       el.setAttribute('aria-hidden', 'true');
+      fitArt(el);
     };
 
     // The added node may itself be a chip (the typewriter appends each element
@@ -308,9 +328,9 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
     const upgrade = (root) => {
       if (root.nodeType !== Node.ELEMENT_NODE) return;
       markup(root);
-      hideArt(root);
+      prepareArt(root);
       root.querySelectorAll?.('.command-highlight:not([data-a11y])').forEach(markup);
-      root.querySelectorAll?.('.ascii-art:not([aria-hidden])').forEach(hideArt);
+      root.querySelectorAll?.('.ascii-art:not([aria-hidden])').forEach(prepareArt);
     };
 
     upgrade(body);
@@ -367,6 +387,9 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
     setTimeout(focusPrompt, 10);
   }, [setShowDoom, focusPrompt]);
 
+  const firstHint = isTouch ? HINT_TOUCH : HINT_KEYBOARD;
+  const hint = idleHint ? HINT_IDLE : firstHint;
+
   return (
     <>
       {/* Matrix rain overlay */}
@@ -392,7 +415,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
               <div className="light yellow"></div>
               <div className="light green"></div>
             </div>
-            <div className="terminal-title">visitor@teoclericijurado: ~</div>
+            <div className="terminal-title">{SHELL_USER}: ~</div>
             {onToggleExpand && (
               <button
                 type="button"
@@ -443,7 +466,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
             <CommandChips onRun={runCommand} disabled={isTyping || showGame} />
 
             <div className="input-line">
-              <span className="prompt">visitor@teoclericijurado:~$</span>
+              <span className="prompt">{PROMPT}</span>
               <input
                 ref={inputRef}
                 type="text"
@@ -451,11 +474,7 @@ const Terminal = ({ ref, isExpanded = false, onToggleExpand, onOverlayChange, on
                 onChange={handleTyped}
                 onKeyDown={handleKeyDown}
                 disabled={showGame}
-                placeholder={
-                  !inputVal && !isTyping
-                    ? (idleHint ? 'try: recruiter' : "type 'help' — or press \u2318K")
-                    : ''
-                }
+                placeholder={isTyping ? '' : hint}
                 aria-label="Terminal command input"
                 autoComplete="off"
                 autoCapitalize="off"

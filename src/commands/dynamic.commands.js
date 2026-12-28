@@ -91,7 +91,7 @@ export const dynamicCommands = [
         category: 'terminal',
         usage: 'open [target]',
         description: 'Open LinkedIn, GitHub or email',
-        match: cmd => cmd.startsWith('open '),
+        match: cmd => isCommand(cmd, 'open'),
         runDynamic: (cmd) => {
             const target = keywordArg(cmd, 'open');
             const url = OPEN_TARGETS.get(target);
@@ -99,7 +99,8 @@ export const dynamicCommands = [
                 const specialAction = () => window.open(url, '_blank', 'noopener,noreferrer');
                 return { outputContent: `<div>🔗 Opening <strong>${escapeHtml(target)}</strong>...</div><br>`, shouldAnimate: false, specialAction };
             } else {
-                return { outputContent: `<div>Unknown target: <em>${escapeHtml(target)}</em>. Try: <span class="command-highlight" data-cmd="open linkedin">linkedin</span>, <span class="command-highlight" data-cmd="open github">github</span>, <span class="command-highlight" data-cmd="open email">email</span></div><br>`, shouldAnimate: false };
+                const problem = target ? `Unknown target: <em>${escapeHtml(target)}</em>.` : 'Open what?';
+                return { outputContent: `<div>${problem} Try: <span class="command-highlight" data-cmd="open linkedin">linkedin</span>, <span class="command-highlight" data-cmd="open github">github</span>, <span class="command-highlight" data-cmd="open email">email</span></div><br>`, shouldAnimate: false };
             }
         }
     },

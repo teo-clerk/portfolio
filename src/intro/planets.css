@@ -13,19 +13,19 @@
     pointer-events: none;
 }
 
+/* Centred on its planet. However small the planet, a finger can hit it. */
 .planet-label {
-    --ring: 12px;
+    --ring: 18px;
     position: absolute;
-    left: 0;
-    top: 0;
-    width: 0;
-    height: 0;
-    padding: 0;
-    border: 0;
-    background: none;
+    left: -22px;
+    top: -22px;
+    width: 44px;
+    height: 44px;
+    border-radius: 50%;
     color: var(--deck-text);
-    font: inherit;
     cursor: pointer;
+    user-select: none;
+    -webkit-user-select: none;
     pointer-events: auto;
     transition: opacity 260ms ease;
 }
@@ -38,41 +38,39 @@
 /* The ring marks a planet as something to press. */
 .planet-label-ring {
     position: absolute;
-    left: calc(var(--ring) * -1 - 6px);
-    top: calc(var(--ring) * -1 - 6px);
-    width: calc(var(--ring) * 2 + 12px);
-    height: calc(var(--ring) * 2 + 12px);
+    left: calc(50% - var(--ring));
+    top: calc(50% - var(--ring));
+    width: calc(var(--ring) * 2);
+    height: calc(var(--ring) * 2);
     border: 1px solid color-mix(in srgb, var(--tint) 45%, transparent);
     border-radius: 50%;
     transition: border-color 200ms ease, transform 300ms var(--deck-ease);
 }
 
-/* However small the planet, a finger can hit it. */
-.planet-label::before {
-    content: '';
+/* From the ring to a name that found no room next to its planet. */
+.planet-label-leader {
     position: absolute;
-    left: -22px;
-    top: -22px;
-    width: 44px;
-    height: 44px;
-    border-radius: 50%;
+    left: 50%;
+    top: 50%;
+    width: var(--leader, 0px);
+    height: 1px;
+    background: color-mix(in srgb, var(--tint) 60%, transparent);
+    transform-origin: 0 50%;
+    transform: rotate(var(--leader-angle, 0rad)) translateX(var(--ring));
+    pointer-events: none;
+    transition: opacity 200ms ease;
 }
 
 .planet-label-text {
     position: absolute;
-    left: 0;
-    top: 0;
+    left: 50%;
+    top: 50%;
     display: block;
     transform: translate(calc(var(--dx, 0px) - 50%), calc(var(--dy, 0px) - 50%));
     text-align: center;
     white-space: nowrap;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.95), 0 0 14px rgba(0, 0, 0, 0.9);
     transition: opacity 200ms ease;
-}
-
-/* A name that has to move to a free side glides there. */
-.planet-label[data-settled='true'] .planet-label-text {
-    transition: transform 420ms var(--deck-ease), opacity 200ms ease;
 }
 
 .planet-label-text strong,
@@ -90,7 +88,8 @@
     font-size: 0.72rem;
 }
 
-.planet-label[data-crowded='true'] .planet-label-text {
+.planet-label[data-crowded='true'] .planet-label-text,
+.planet-label[data-crowded='true'] .planet-label-leader {
     opacity: 0;
 }
 
@@ -281,13 +280,32 @@
     gap: 0.4rem;
 }
 
+/* One row, the most important first. Where five do not fit, the row scrolls
+   sideways and a card cut by the edge says so. */
 .featured {
+    --card-min: 7.4rem;
+    --card-gap: 0.6rem;
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.6rem;
-    margin: 0;
-    padding: 0;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(var(--card-min), calc((100% - 2 * var(--card-gap)) / 3));
+    gap: var(--card-gap);
+    /* Room for the lift on hover and the focus ring inside the scrolling box. */
+    margin: -5px;
+    padding: 5px;
+    overflow-x: auto;
+    overscroll-behavior-x: contain;
+    scroll-snap-type: x proximity;
+    scroll-padding: 5px;
+    scrollbar-width: none;
     list-style: none;
+}
+
+.featured::-webkit-scrollbar {
+    display: none;
+}
+
+.featured li {
+    scroll-snap-align: start;
 }
 
 .featured a {
@@ -315,9 +333,12 @@
     object-fit: cover;
 }
 
+/* The longest name stays on one line in the narrowest of five cards. */
 .featured strong {
-    padding: 0.6rem 0.75rem 0;
-    font-size: 0.92rem;
+    padding: 0.6rem 0.6rem 0;
+    font-size: clamp(0.72rem, 1.7cqi, 0.92rem);
+    letter-spacing: -0.02em;
+    white-space: nowrap;
 }
 
 .featured-note {
@@ -328,7 +349,7 @@
 }
 
 .featured-sentence {
-    padding: 0.25rem 0.75rem 0.75rem;
+    padding: 0.25rem 0.6rem 0.75rem;
     color: var(--deck-muted);
     font-size: 0.74rem;
     line-height: 1.5;
@@ -401,7 +422,8 @@
     }
 
     .featured {
-        gap: 0.35rem;
+        --card-min: 7.6rem;
+        --card-gap: 0.35rem;
     }
 
     .featured img {
@@ -411,7 +433,6 @@
     .featured strong {
         padding: 0.3rem 0.4rem 0.35rem;
         font-size: 0.74rem;
-        white-space: nowrap;
     }
 }
 

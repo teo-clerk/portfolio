@@ -56,6 +56,7 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
   /** What the terminal does when it mounts: first from the link, later from the way it was entered. */
   const [arrival, setArrival] = useState({ command: initialCommand, isShortcut: false, shouldFocus: false });
   const [stopId, setStopId] = useState(null);
+  /** The command the terminal ran last: which button and which section are the current ones. */
   const [section, setSection] = useState(null);
   const [isDocking, setIsDocking] = useState(false);
   const [posterZoom, setPosterZoom] = useState(null);
@@ -120,10 +121,9 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
 
   /** A command ran in the terminal, typed or not: fly to the planet it belongs to. */
   function handleCommand(name) {
-    const stop = stopForCommand(name);
-    if (!stop) return;
     setSection(name);
-    if (stop.id !== stopId) flyTo(stop.id);
+    const stop = stopForCommand(name);
+    if (stop && stop.id !== stopId) flyTo(stop.id);
   }
 
   /** `exit`: out of the terminal, to the workstation above the Earth. */
@@ -357,6 +357,11 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
     if (isOrbit) enterRef.current?.focus({ preventScroll: true });
   }, [isOrbit]);
 
+  // The summary is the suggested way in until something is chosen; from then on
+  // only the button whose content is showing stands out.
+  const isSummarySuggested = !isOrbit && !stopId && section !== 'recruiter';
+  const currentIf = (command) => (section === command ? 'true' : undefined);
+
   const handleToggleExpand = useCallback(() => setIsExpanded((current) => !current), []);
 
   const backdropStyle = posterZoom
@@ -415,14 +420,14 @@ const SpaceDeck = ({ mode, quality, initialCommand }) => {
                 Enter terminal
               </button>
             )}
-            <button type="button" className={`deck-btn ${isOrbit ? '' : 'deck-btn--primary'}`} onClick={() => run('recruiter')}>
+            <button type="button" className={`deck-btn ${isSummarySuggested ? 'deck-btn--primary' : ''}`} aria-current={currentIf('recruiter')} onClick={() => run('recruiter')}>
               <span className="when-wide">60-second summary</span>
               <span className="when-narrow">Summary</span>
             </button>
-            <button type="button" className="deck-btn" onClick={() => selectStop('mars')}>
+            <button type="button" className="deck-btn" aria-current={currentIf('projects')} onClick={() => selectStop('mars')}>
               Projects
             </button>
-            <button type="button" className="deck-btn" onClick={() => selectStop('mercury')}>
+            <button type="button" className="deck-btn" aria-current={currentIf('contact')} onClick={() => selectStop('mercury')}>
               Contact
             </button>
             <a className="deck-btn" href="/CV.pdf" download="Teo_Clerici_CV.pdf">

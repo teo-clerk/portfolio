@@ -74,10 +74,10 @@ export const actionCommands = [
   {
     name: "cv",
     aliases: ["plain", "a11y"],
-    description: "Open the plain-text CV page",
+    description: "Open the full CV as a web page (new tab)",
     category: "actions",
     run: () => ({
-      outputContent: `<div>Opening the <a href="/cv">plain-text CV</a> — a static, screen-reader friendly version of everything in this terminal.</div><br>`,
+      outputContent: `<div>Opening the <a href="/cv" target="_blank" rel="noopener noreferrer">full CV as a web page</a> in a new tab: every section on one plain page that also works well with a screen reader.</div><br>`,
       shouldAnimate: false,
       specialAction: () => window.open('/cv', '_blank', 'noopener'),
     }),

@@ -1,16 +1,22 @@
 import { useEffect, useRef } from 'react';
 
 import { useLatestRef } from '../hooks/useLatestRef';
-import { layoutLabels } from './labelLayout';
+import { glideOffset, layoutLabels, leaderLine } from './labelLayout';
 import { STOPS } from './stops';
 
 const LABEL_RING_MIN = 9;
 const LABEL_RING_MAX = 140;
 /** Names keep this far from the edges of the free part of the screen. */
 const LABEL_EDGE = 6;
-/** In a free area narrower than this (phones), a name stays right next to its planet or is not shown. */
+/** The ring is drawn this far outside its planet. */
+const RING_PADDING = 6;
+/** A free area narrower than this (phones) gets tighter spacing, so all the names still fit. */
 const SMALL_AREA_PX = 560;
-const SMALL_AREA_REACH_PX = 0;
+const SMALL_AREA = Object.freeze({ gap: 6, margin: 2 });
+const SMALL_RING_PADDING = 3;
+/** How fast a name glides to a new side: two thirds of the way in this many milliseconds. */
+const GLIDE_MS = 110;
+const NO_OFFSET = Object.freeze({ dx: 0, dy: 0 });
 const ringSize = (radius) => Math.min(LABEL_RING_MAX, Math.max(LABEL_RING_MIN, radius));
 
 /** The order in which names pick their place: the crowded middle first, then outwards. */
@@ -21,7 +27,9 @@ const LABEL_ORDER = ['sun', 'mercury', 'venus', 'earth', 'mars', 'jupiter', 'sat
  * scene the names follow the planets; over the still image they sit on the
  * planets in the picture, so clicking a planet works without WebGL too.
  *
- * Pointer shortcuts only: the planet strip is the keyboard and screen-reader path.
+ * Pointer shortcuts only: the planet strip is the keyboard and screen-reader
+ * path. That is why these are not buttons: a click on a button moves the focus
+ * to it, and the focus must never land in something hidden from screen readers.
  *
  * @param {{
  *   areaRef: { current: HTMLElement | null },
@@ -58,8 +66,14 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, onHover, registerHover, regis
     let bounds = { left: 0, right: 0, top: 0, bottom: 0 };
     let slots = new Map();
     let options = {};
+    let ringPadding = RING_PADDING;
+    const offsets = new Map();
+    let lastPlacedAt = 0;
 
     const place = (labels) => {
+      const now = performance.now();
+      const step = isLive ? 1 - Math.exp((lastPlacedAt - now) / GLIDE_MS) : 1;
+      lastPlacedAt = now;
       const shown = labels
         .filter((label) => label.visible)
         .map((label) => ({ ...label, radius: ringSize(label.radius), ...sizes.get(label.id) }))
@@ -67,20 +81,30 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, onHover, registerHover, regis
       const places = layoutLabels(shown, bounds, slots, options);
       if (shown.length > 0) slots = new Map([...places].map(([id, { slot }]) => [id, slot]));
 
-      for (const label of labels) {
+      for (const { id, visible } of labels) {
+        const node = labelRefs.current.get(id);
+        if (!node) continue;
+        node.dataset.visible = visible ? 'true' : 'false';
+        if (!visible) offsets.delete(id);
+      }
+      for (const label of shown) {
         const node = labelRefs.current.get(label.id);
         if (!node) continue;
-        // Names glide to a new place, but never from a stale one as they appear.
-        node.dataset.settled = label.visible ? node.dataset.visible : 'false';
-        node.dataset.visible = label.visible ? 'true' : 'false';
-        if (!label.visible) continue;
         const spot = places.get(label.id);
-        node.style.transform = `translate3d(${label.x.toFixed(1)}px, ${label.y.toFixed(1)}px, 0)`;
-        node.style.setProperty('--ring', `${ringSize(label.radius).toFixed(1)}px`);
+        // Names glide to a new side, but never from a stale one as they appear.
+        // One without a free place stays where it was, for when it is hovered.
+        const from = offsets.get(label.id) ?? spot ?? NO_OFFSET;
+        const offset = glideOffset(label, from, spot ?? from, bounds, step);
+        offsets.set(label.id, offset);
+        const ring = label.radius + ringPadding;
+        const leader = leaderLine(label, offset, ring);
         node.dataset.crowded = spot ? 'false' : 'true';
-        if (!spot) continue;
-        node.style.setProperty('--dx', `${spot.dx.toFixed(1)}px`);
-        node.style.setProperty('--dy', `${spot.dy.toFixed(1)}px`);
+        node.style.transform = `translate3d(${label.x.toFixed(1)}px, ${label.y.toFixed(1)}px, 0)`;
+        node.style.setProperty('--ring', `${ring.toFixed(1)}px`);
+        node.style.setProperty('--dx', `${offset.dx.toFixed(1)}px`);
+        node.style.setProperty('--dy', `${offset.dy.toFixed(1)}px`);
+        node.style.setProperty('--leader', `${leader.length.toFixed(1)}px`);
+        node.style.setProperty('--leader-angle', `${leader.angle.toFixed(3)}rad`);
       }
     };
 
@@ -90,7 +114,9 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, onHover, registerHover, regis
         sizes.set(id, { width: text.offsetWidth, height: text.offsetHeight });
       }
       const area = areaRef.current.getBoundingClientRect();
-      options = area.width < SMALL_AREA_PX ? { maxReach: SMALL_AREA_REACH_PX } : {};
+      const isSmall = area.width < SMALL_AREA_PX;
+      options = isSmall ? SMALL_AREA : {};
+      ringPadding = isSmall ? SMALL_RING_PADDING : RING_PADDING;
       bounds = {
         left: area.left + LABEL_EDGE,
         right: area.right - LABEL_EDGE,
@@ -117,14 +143,12 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, onHover, registerHover, regis
   return (
     <div className="planet-labels" aria-hidden="true">
       {STOPS.map((stop) => (
-        <button
+        <div
           key={stop.id}
           ref={(node) => {
             if (node) labelRefs.current.set(stop.id, node);
             else labelRefs.current.delete(stop.id);
           }}
-          type="button"
-          tabIndex={-1}
           className="planet-label"
           data-visible="false"
           data-selected={stop.id === stopId ? 'true' : undefined}
@@ -133,12 +157,13 @@ const PlanetLabels = ({ areaRef, stopId, onSelect, onHover, registerHover, regis
           onPointerEnter={() => onHover?.(stop.id)}
           onPointerLeave={() => onHover?.(null)}
         >
+          <span className="planet-label-leader" />
           <span className="planet-label-ring" />
           <span className="planet-label-text">
             <strong>{stop.stripLabel ?? stop.sections[0].title}</strong>
             <span>{stop.name}</span>
           </span>
-        </button>
+        </div>
       ))}
     </div>
   );

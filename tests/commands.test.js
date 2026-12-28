@@ -3,7 +3,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { registry, dynamicRegistry, resolveCommand, commandsList } from '../src/commands/registry.js';
+import { registry, dynamicRegistry, resolveCommand, commandsList, helpText } from '../src/commands/registry.js';
+import { unknownCommandHtml } from '../src/commands/unknownCommand.js';
 import { resolveDeepLink, MAX_DEEP_LINK_LENGTH } from '../src/commands/deepLink.js';
 import { getTheme, THEMES } from '../src/utils/themes.js';
 
@@ -103,6 +104,10 @@ describe('open', () => {
       expect(result.specialAction).toBeUndefined();
     }
   );
+
+  it('asks for a target when there is none: the help screen has a button that runs just "open"', () => {
+    expect(run('open').result.outputContent).toContain('Open what?');
+  });
 
   it('escapes the target it echoes back', () => {
     const { result } = run('open <img src=x onerror=alert(1)>');
@@ -281,5 +286,50 @@ describe('dynamic registry', () => {
       expect(typeof command.match, command.name).toBe('function');
       expect(typeof command.runDynamic, command.name).toBe('function');
     }
+  });
+});
+
+describe('unknownCommandHtml', () => {
+  it('escapes HTML in the mistyped command and exposes only help as a control', () => {
+    const html = unknownCommandHtml('<img src=x onerror=alert(1)>');
+    expect(html).not.toContain('<img');
+    expect(html).toContain('&lt;img');
+    expect(html).toContain('Command not found');
+
+    const controls = [...html.matchAll(/<span[^>]*class="command-highlight"[^>]*data-cmd="([^"]*)"[^>]*>([^<]*)<\/span>/g)];
+    expect(controls).toHaveLength(1);
+    expect(controls[0][1]).toBe(controls[0][2]);
+  });
+});
+
+describe('history', () => {
+  it('escapes what was typed', () => {
+    const { result } = run('history', makeCtx({ commandHistory: ['<img src=x onerror=alert(1)>'] }));
+    expect(result.outputContent).not.toContain('<img');
+    expect(result.outputContent).toContain('&lt;img');
+  });
+});
+
+describe('cv command', () => {
+  it('describes opening a web page rather than a plain-text page', () => {
+    const cv = registry.get('cv');
+    expect(cv.description).toContain('web page');
+    expect(cv.description).not.toContain('plain-text');
+  });
+});
+
+describe('helpText and registry counts', () => {
+  it('resolves every data-cmd in helpText', () => {
+    const matches = [...helpText.matchAll(/data-cmd="([^"]+)"/g)];
+    expect(matches.length).toBeGreaterThan(0);
+    for (const [, cmd] of matches) {
+      expect(resolveCommand(cmd.toLowerCase()), cmd).not.toBeNull();
+    }
+  });
+
+  it('keeps the expected registry, dynamicRegistry and commandsList sizes', () => {
+    expect(registry.size).toBe(106);
+    expect(dynamicRegistry.length).toBe(10);
+    expect(commandsList.length).toBe(114);
   });
 });

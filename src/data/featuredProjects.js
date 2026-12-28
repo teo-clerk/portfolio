@@ -1,6 +1,7 @@
 /**
- * The projects shown as pictures at their planet (src/intro/FeaturedProjects.jsx):
- * the Earth observation work on Earth, three others on Mars.
+ * The projects shown as pictures at their planet (src/intro/FeaturedProjects.jsx),
+ * the most important first: all of them on Mars ("Projects"), and the Earth
+ * observation work on Earth as well.
  *
  * One plain sentence each: the problem, and who it helps. Numbers, versions
  * and stacks stay in cvData, so no figure is written twice. The terminal next
@@ -12,7 +13,7 @@ export const FEATURED_PROJECTS = Object.freeze(
   [
     {
       id: 'floodfusion',
-      stop: 'earth',
+      stops: ['earth', 'mars'],
       name: 'FloodFusion',
       sentence: 'Clouds hide floods from normal satellite pictures, so this maps them from radar and marks where the map should not be trusted.',
       url: 'https://teo-clerk.github.io/floodfusion/arena.html',
@@ -20,7 +21,7 @@ export const FEATURED_PROJECTS = Object.freeze(
     },
     {
       id: 'terra-incerta',
-      stop: 'earth',
+      stops: ['earth', 'mars'],
       name: 'Terra Incerta',
       sentence: 'A live globe of the satellites that watch the Earth, where everything on it says how old it is, where it comes from and how wrong it can be.',
       url: 'https://teo-clerk.github.io/terra-incerta/',
@@ -28,7 +29,7 @@ export const FEATURED_PROJECTS = Object.freeze(
     },
     {
       id: 'lacasitaos',
-      stop: 'mars',
+      stops: ['mars'],
       name: 'LaCasitaOS',
       sentence:
         'Splitting a supermarket receipt evenly is unfair when not everyone ate the same, so people who share a flat scan it, swipe what they had and see who owes whom.',
@@ -37,7 +38,7 @@ export const FEATURED_PROJECTS = Object.freeze(
     },
     {
       id: 'mdlearn',
-      stop: 'mars',
+      stops: ['mars'],
       name: 'MDlearn',
       sentence:
         'Rereading slides before an exam does not stick, so students turn their class files into notes with exercises that come back just before they would forget them.',
@@ -46,7 +47,7 @@ export const FEATURED_PROJECTS = Object.freeze(
     },
     {
       id: 'scinet',
-      stop: 'mars',
+      stops: ['mars'],
       name: 'SciNet',
       sentence:
         'Past a hundred PDFs, a folder no longer tells you what is in it, so researchers and thesis students see their papers as a 3D map grouped by topic, without uploading them.',

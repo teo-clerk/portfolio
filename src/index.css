@@ -269,6 +269,28 @@ body {
     width: 100%;
 }
 
+/* A command that has run is plain text: a long one wraps, as in any terminal. */
+.output-line .input-line {
+    display: block;
+    overflow-wrap: anywhere;
+}
+
+/* Too narrow for the prompt and the hint side by side: the input goes below it. */
+.terminal-body > .input-line {
+    flex-wrap: wrap;
+}
+
+.terminal-body > .input-line input[type="text"] {
+    flex: 1 1 18ch;
+    min-width: 0;
+}
+
+@media (pointer: coarse) {
+    .terminal-body > .input-line input[type="text"] {
+        flex-basis: 13ch;
+    }
+}
+
 .prompt {
     color: var(--accent-color);
     margin-right: 10px;
@@ -359,6 +381,11 @@ a:hover {
     color: var(--accent-color);
 }
 
+/* What `cqi` in the size of the art refers to (see fitArt in Terminal.jsx). */
+.output-line {
+    container-type: inline-size;
+}
+
 .ascii-art {
     font-size: 0.75rem;
     line-height: 1.2;
@@ -366,7 +393,7 @@ a:hover {
     margin-bottom: 20px;
     font-weight: bold;
     white-space: pre;
-    overflow-x: hidden;
+    overflow-x: auto;
 }
 
 /* ── Glitch effect (fires on .glitch-target every ~6s) ── */
@@ -432,14 +459,6 @@ a:hover {
         border-radius: 15px 15px 0 0;
     }
     
-    .ascii-art {
-        font-size: 0.4rem;
-        margin-left: -2px;
-        line-height: 1.1;
-        white-space: pre; /* Prevent wrapping */
-        overflow-x: auto; /* Allow scrolling if needed */
-    }
-
     /* Stack help on mobile */
     .help-grid {
         grid-template-columns: 1fr;
@@ -510,10 +529,6 @@ a:hover {
     .terminal-body {
         font-size: 0.95rem !important;
         padding: 10px !important;
-    }
-
-    .ascii-art {
-        font-size: 0.32rem !important;
     }
 
     .whoami-row {
@@ -857,12 +872,12 @@ a:hover {
         touch-action: manipulation;
     }
 
-    .command-chip:disabled { opacity: 0.45; }
-    .command-chip:hover:not(:disabled) {
+    .command-chip[aria-disabled='true'] { opacity: 0.45; }
+    .command-chip:hover:not([aria-disabled='true']) {
         background: color-mix(in srgb, var(--accent-color) 24%, transparent);
         border-color: var(--accent-color);
     }
-    .command-chip:active:not(:disabled) {
+    .command-chip:active:not([aria-disabled='true']) {
         transform: scale(0.97);
     }
     .command-chip:focus-visible {

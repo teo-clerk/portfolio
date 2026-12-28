@@ -26,7 +26,7 @@ const IMAGE_HEIGHT = 675;
 const FeaturedProjects = ({ stopId }) => (
   <>
     <ul className="featured">
-      {FEATURED_PROJECTS.filter(({ stop }) => stop === stopId).map(({ id, name, sentence, url, alt }) => (
+      {FEATURED_PROJECTS.filter(({ stops }) => stops.includes(stopId)).map(({ id, name, sentence, url, alt }) => (
         <li key={id}>
           <a href={url} target="_blank" rel="noopener noreferrer">
             <img src={IMAGES.get(id)} alt={alt} width={IMAGE_WIDTH} height={IMAGE_HEIGHT} decoding="async" />

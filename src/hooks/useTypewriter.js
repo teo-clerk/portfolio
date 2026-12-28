@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { chunkEnd } from '../utils/typeChunk';
 
 // Characters appended per tick, and the typing rate in characters per
 // millisecond. Pacing is time-based rather than frame-based: yielding one
@@ -97,19 +98,22 @@ export const useTypewriter = (htmlContent, onComplete) => {
 
             if (node.nodeType === Node.TEXT_NODE) {
                 const text = node.textContent;
+                const textNode = document.createTextNode('');
+                parent.appendChild(textNode);
                 let i = 0;
 
                 while (i < text.length) {
                     if (isCancelled) return;
                     if (skipRef.current) {
-                        parent.append(text.substring(i));
+                        textNode.appendData(text.substring(i));
                         break;
                     }
 
-                    const chunk = text.substring(i, i + CHARS_PER_TICK);
+                    const end = chunkEnd(text, i, CHARS_PER_TICK);
+                    const chunk = text.substring(i, end);
                     if (!(await spend(chunk.length))) return;
-                    parent.append(chunk);
-                    i += CHARS_PER_TICK;
+                    textNode.appendData(chunk);
+                    i = end;
                 }
             } else if (node.nodeType === Node.ELEMENT_NODE) {
                 const el = node.cloneNode(false);

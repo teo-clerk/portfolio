@@ -569,8 +569,8 @@ export const starlordText = `
 
 // ── HACKER UTILITIES ────────────────────────────────────────────────────────
 export const teofetchText = `
-<div style="display: flex; flex-direction: row; gap: 20px; align-items: center; margin-bottom: 10px;">
-<pre class="ascii-art" style="color:var(--accent-color); font-size: 0.75rem; margin: 0;">
+<div style="display: flex; flex-flow: row wrap; gap: 20px; align-items: center; margin-bottom: 10px;">
+<pre class="ascii-art" style="color:var(--accent-color); font-size: 0.75rem; margin: 0; flex-shrink: 0;">
        _,met$$$$$gg.
     ,g$$$$$$$$$$$$$$P.
   ,g$$P"     """Y$$.".
